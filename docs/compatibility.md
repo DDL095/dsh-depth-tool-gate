@@ -80,7 +80,7 @@ alpha.3 真件缺失时该组**报 SKIP（带原因）**，退出码 2 区别于
 - DSH 升级 **0.2.x 线内**（含 prerelease）：闸放行；仍须跑升级复核 SOP —— preset 声明 diff（对照新出厂 `dsh-web-app` presets）+ prompt-slim 遮蔽 provenance 复核 + canary 探针。
 - DSH **跨入 0.3.x**（含 0.3.0-rc.1）：闸 fail-loud 拦安装/boot ⇒ 插件侧必须复核宿主契约（README Requirements 的四条宿主行为 + `createScope()` 签名）并发新版扩上界；应急用 exact 豁免（记录理由，用户明确同意）。
 - 改 range 必跑 `node scripts/probe-engines-compat.mjs`（同时覆盖 dtg 与 moa-native 两包 manifest）+ 沙箱负对照（必拒 range 的 scratch 插件应被 boot 禁用）。
-- **升级预检已同源**（2026-11-18）：治理仓 `upgrade-preflight.mjs` peer 闸改调目标版闭包的真实闸函数 `evaluatePluginCompatibility(manifest, 豁免, 目标版)`（engines.dsh 单独决策；闭包缺件回落现役宿主并比对 app-boot 版本记漂移；读 compatibility.json 豁免）。升级前跑 `node <dev-workspace>/dsh-mcp-governance/scripts/upgrade-preflight.mjs --target <目标版> --only peer` 即预演闸判定。
+- **升级预检已同源**（2026-11-18）：治理仓 `upgrade-preflight.mjs` peer 闸改调目标版闭包的真实闸函数 `evaluatePluginCompatibility(manifest, 豁免, 目标版)`（engines.dsh 单独决策；闭包缺件回落现役宿主并比对 app-boot 版本记漂移；读 compatibility.json 豁免）。升级前跑治理仓的 `upgrade-preflight.mjs`（不在本包内）即预演闸判定。
 
 ## moa-native 对应
 

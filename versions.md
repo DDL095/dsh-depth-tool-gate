@@ -26,7 +26,7 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 | **0.16.15+未发布修复** (2026-11-25) | **不发**（用户裁定 2026-11-25：不单独推版本号，相关 commit 留待合并到 0.17 一并发） | 未建 | dispatch_composed 派单全瘫修复 + 官方 MCP 加载管控调研入档（见下方同日条）。当时 `package.json` 版本号保持 0.16.15 不动；**已于 2026-11-26 随 0.17.0 一并提交** |
 | **0.19.1** (2026-12-06) | **未发布**（导出物已生成于 `release-out/`；npm 与 GitHub Release 由用户手动；核对 `node scripts/release-reconcile.mjs 0.19.1`） | 未建 | **发布前修复**: 新装首启落盘默认配置 + `main_gate` 三态（老用户零变化；新装主会话治理默认关闭，面板可开）；内置能力标签只含出厂工具（6 标签 92 项 → 5 标签 47 项）；包内 patch 移除 `sci-lite`、禁用 `tool-workflow`；缺岗位引导文件记台账；`create_goal` 影子工具改显式 opt-in；`dispatch_composed` wait 回执并入失败项；正面清单模式下显式 deny 对自有层工具生效；面板去本机硬编码；回归探针重定基线与隔离；新增 `docs/composed-dispatch.md`。★ host/client 改动需重启；本机 `sci-lite` preset 部署时迁到 profile 级 patch；版本标记 = 源仓 commit `0e0b858`；详情见下方 v0.19.1 节 |
 | **0.19.2** (2026-12-07) | **未发布**（源仓 `main`；npm 与 GitHub Release 由用户手动；核对 `node scripts/release-reconcile.mjs 0.19.2`） | 未建 | **配置治理**：面板保存加固（CAS 并发检测 / 两级保护 / 自动备份 / 台账）+ 只读工具 `preview_gate` 写前仿真 + 修订脚本 `scripts/config-revise.mjs`（plan / apply / rollback / verify，修订账本）+ 面板首个页签「🏠 插件总览」（复制修订委托提示词）+ `docs/config-revision-guide.md`（《配置修订规范》）。★ host/client 改动需重启；版本标记 = 源仓 commit `04216d8`；详情见下方 v0.19.2 节 |
-| **0.19.0** (2026-12-06) | **未发布**（截至 2026-12-06：依据只读审计实测 `dtg-audit/release-readiness/A-gates-20261206.md` §6.1 / §6.2 —— npm 无此版本；发 / 不发尚无裁定记录；核对 `node scripts/release-reconcile.mjs 0.19.0`） | 未建（同一审计：无对应 tag / Release） | **工具文案覆盖 `tool_text_override`**：config 新顶层键，只替换工具级与参数 description（结构字段一律忽略并告警）；挂点 = `SystemPrompt.prototype.assemble` 后置包装（只改发给模型的游离副本，按 agent 创建时冻结）；面板新增只读页签；配套 `docs/tool-text-override.md` 与种子草案（种子后按盲审收敛口径重建，仅文档）。**本版同时收入 v0.18.8 版本标记 `276cdde` 之后未单独发版的改动**：图像七件口径扩展（原「0.18.8+未发布」行）+ allow(正面清单)模式「工具裁了配套说明段没裁」半裁泄漏修复（`2cae4b4` 的 dtg 部分）+ 内建 `DEFAULT_BASELINE` / `config.default.json` 去名 `simulate_prune`（`73ed0e6` 的 dtg 部分）。★ host 改动需重启；版本标记 = 源仓 commit `2fdc4c5`；详情见下方 v0.19.0 节 |
+| **0.19.0** (2026-12-06) | **未发布**（截至 2026-12-06：依据只读审计实测 发布就绪审计报告 §6.1 / §6.2 —— npm 无此版本；发 / 不发尚无裁定记录；核对 `node scripts/release-reconcile.mjs 0.19.0`） | 未建（同一审计：无对应 tag / Release） | **工具文案覆盖 `tool_text_override`**：config 新顶层键，只替换工具级与参数 description（结构字段一律忽略并告警）；挂点 = `SystemPrompt.prototype.assemble` 后置包装（只改发给模型的游离副本，按 agent 创建时冻结）；面板新增只读页签；配套 `docs/tool-text-override.md` 与种子草案（种子后按盲审收敛口径重建，仅文档）。**本版同时收入 v0.18.8 版本标记 `276cdde` 之后未单独发版的改动**：图像七件口径扩展（原「0.18.8+未发布」行）+ allow(正面清单)模式「工具裁了配套说明段没裁」半裁泄漏修复（`2cae4b4` 的 dtg 部分）+ 内建 `DEFAULT_BASELINE` / `config.default.json` 去名 `simulate_prune`（`73ed0e6` 的 dtg 部分）。★ host 改动需重启；版本标记 = 源仓 commit `2fdc4c5`；详情见下方 v0.19.0 节 |
 | **0.18.8** (2026-11-30) | 待发（用户决定） | 未建 | DSH 0.2.3-alpha.3 根注册表双兼容：新增 host-compat.mjs，模型面包装按形状选 definitions/getAll，兼容 view 支撑 known/restrictable/visible，guard 用 exec.definition；含 CUA 部分树纪律。主会话复跑 alpha.3 真件探针与既有回归链 exit 0；生产生效仍需换包/重启 | |
 | **0.18.8+未发布** (2026-12-04) | **不发**（用户裁定：随下一版合并） | 未建 | **图像七件口径扩展**：docs/tool-annotations.md §3.7 六件→七件 + 域豁免由「illus-deep/aigen-deep」扩至**图像四域**（aigen/illus/paint/gallery-deep）+ preset-policy 豁免表同步 + new-user-framework / tool-modules 补注 + 四份岗位引导补第七件 + client.js 回退分组「画廊(6)」→「(7)」与 ORIGIN 补条 + 运行位 annotations.json 第七件人工裁决理由。★ **host 执法逻辑零改动**（`DEFAULT_BASELINE` 内建蓝本仍 40 件，第七件只在运行位 `config.json`）。★ **生效时点**：岗位引导由 role-briefs 在 **preset 挂载(apply)时读一次 md 并注册静态 section** ⇒ 运行中已挂载的 preset 沿用旧文本，**需重启 dsh web**（19:43 实测坐实，见下节）；client.js 改动刷新页面即生效；annotations.json 人工裁决需重启后读盘转 manual 才受保护。**已于 2026-12-06 随 v0.19.0 一并提交**（版本标记 = 源仓 commit `2fdc4c5`；内容并入下方 v0.19.0 节） |
 | **0.18.6** (2026-11-27) | 待发（用户决定） | 未建 | **修子代面归因误判**: 「`preset_allow 正面清单外`」这一档的判据原本是「不在豁免集里」⇒ 把**任何**不可见件都算成 dtg 的责任, 且**排在 `host-restrict` 兜底档之前** ⇒ 抢在本不属于它的档位上。实测坐实(2026-11-27 cua-deep 域会话): `timeline_tree/tasks/pull/read/reply` 5 件不可见, 归因落「preset_allow 正面清单外(cua-deep)」; 但 dtg 的四张名单(baseline_deny/preset_extra_deny/pending/preset_rules.deny)**都没裁它们** —— 真裁者是**宿主 `dsh-timeline`**(`tools.restrict({deny: planningTools})` 让位给 `timeline_*`) ⇒ 归因误判(与 v0.18.5 修的 host-restrict 档同一个病, 只是发生在 depth>0)。新判据 = 该档只在「**dtg 确实裁了它**」(落在 `dtgOwnCut` 里)时才成立; dtg 没裁 ⇒ 不落这一档 ⇒ 落到真正裁它的 `host-restrict` 兜底档。文案同步更正: 子代侧 `preset_allow` 的真实语义是**豁免**(deny 合成里做 ∖ 减法), 不是正面清单 ⇒ 「正面清单外」→「豁免集外」。探针: 新增 `scripts/probe-subagent-attr.mjs`(18/0: 静态判据 + 变异通道 + 抽真源码求值五个场景), `probe-explain-preset-attr.mjs` 用例适配新判据 + 补「dtg 未裁的件不落此档」的反向断言(13/0); 文档六处同步(canary 档位表 / README 双语 / agent-faq / _common role brief)。裁剪执法行为**零变化**(只改诊断归因) | |
@@ -52,6 +52,7 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 - **新装缺省治理主会话**: 首启落盘的默认配置不再写 `main_gate: false`(`buildDefaultConfig` 删键; 键缺省 = 治理)。仅影响全新安装, 已有配置文件不变(用户裁定「安装这个插件就是希望治理与管控」)。
 - **文档**: 新增 `docs/config-revision-guide.md`(《配置修订规范》, 随包); `docs/tool-text-override.md` 写入首选修订脚本; README 双语 / adjustment-guide / agent-faq / new-user-framework / panel-guide / context-adjudication-guide / audit-schema / parameters / release-guide 同步登记; preset-policy §10.2 表述与代码对齐(回落读仍在); README 双语与 agent-faq 的「核心件照裁只 warn」句改为「可裁, 保存时提醒并要求确认」。
 - **发布导出器 A17 白名单**(`scripts/release-export.mjs`): 补运行位名三形态 —— 修订账本 `depth-tool-gate.revision-log.jsonl`、备份目录 `._backup/depth-tool-gate/`(散文写法与 `join(…, "._backup", "depth-tool-gate")` 代码写法), 与数据文件名 / 台账目录同性质, 运行位路径不改名; 散文里的包名用发布名 `dsh-depth-tool-gate`(委托提示词首句, 规格 / client.js / 规范三处同句)。
+- **发布物去本机痕迹清洗(导出器转换层)**: 导出器新增 **T6** 规则表清洗(`scripts/sanitize-rules.mjs`, 17 条 / 28 处: 泛化 27 处 —— 本机绝对路径 4、会话 id 6、内部仓名 9、T5 占位符 5、陈旧注释 1、文档事实 2(行集图 + preset 表); 剔除 1 块 —— 随包 `cordis.patch.yml` 的本机定制块(平级绘图子代理行)21 行, 并同步 `docs/new-user-framework.md` 行集图) + **T6.1** 转换后紧跟可解析断言 + **T7** 档案记录(仅 `--archive`); 新断言 **A21**(发布物零档案目录 / 零档案文件 / files 零 `internal` 条目) / **A25**(零会话 id · 裸 UUID · 内部仓名 · 盘符路径 · 未覆盖 T5 占位符 · 本机定制行, 检测器独立于替换器) / **A27**(清洗后可解析: `JSON.parse` 全量 `.json` / `node --check` 全量 `.mjs`·`.js` / 宿主同款 YAML 解析 + patch 语义); 新守卫探针 `scripts/probe-sanitize.mjs`(规则表卫生 + 变异自证 + 阳性对照 + 档案核对)、`probe-doc-packaging` P7、`probe-release-docs` §10; 档案记录夹(源仓 `internal/` 下, 源仓私有: 不进 files、不进 tgz、不进发布仓, 逐条记 `file:line` · 原文 · 处置 · 理由, 头部盖源仓 commit / 是否 dirty / 导出时间)。源仓内容一字未改(清洗只在导出层); 发布态缺省底线名单原样保留。
 
 ### 验收
 - 文档守卫(2026-12-07 分支开发态实测, 隔离 `DSH_HOME`): `smoke-readme-facts` 164/0; `probe-release-docs` 235/0(其中「配置修订规范登记守卫」75 条: 两份规范在中英 README 文档表 / adjustment-guide / agent-faq / new-user-framework / package.json files 的登记、台账事件与参数台账登记、规范的硬保护集 / 修订链 / 软保护件数 / 退出码 / 白名单合并粒度(双向)与宿主及修订脚本常量现抽比对、口径订正登记(写侧硬保护不看闸门开关 / preset-policy §10.2 / 核心工具新口径 / panel-guide 保存说明)、脚本终版字段对齐(退出码 3 含 `PROTECTED_CONTEXT` / `protection` 输出字段逐一点名 / `--force` 仅属回滚 / `HOST_NOTE_SEP` 登记值与 client.js 字面量相等)、独立审查建议项(`rule` 通道的确认 / `preview_gate` 只读与诊断台账 / 名单制主会话默认无 `preview_gate` / 拆分写入口 / `create_goal` 影子按 preset 维度)、多模型盲审后修订(委托提示词模板与 client.js 逐字一致 / 同源流程 / 授权与审查留痕 / 「当轮」状态机 / 硬保护新致差分与 `PROTECTED_CONTEXT` 第三类 / 术语 / 白名单可写键数 / `--preset` 三子命令同义 / 退出码 1 恢复路径 / 主会话侧由人验证 / §10 为维护者义务 / 审查必读节与结论块 / 文案覆盖规范单一写入通道)、用户裁决落地(空名单两通道语义 / 「建议另开 preset」五处同句 / 拆分写入口已加固且与宿主 `splitUnsplitOp` 同源 / 修订链含 `preview_gate` 与 `--confirm-expanded` / `SELF_HIT_EXISTING_PREFIX` 登记值与 client.js 字面量相等 / 仿真层次 L1–L3 与「据仿真结果裁剪可见面」/ main_gate 新缺省五处同口径 / 组装面标签表切换的已知限制与 `mainHitExisting` 同名 / PROTECTED_CONTEXT 7 件逐名与写侧四处同口径 / 撤销拆分放宽主会话面 / apply 的 `--sim-tier` 与 rollback 档位 high 须 `--review-file` / `CONFIG_NOTE_DEFAULT` 兜底说明串登记), 外加 66 条内存变异通道全部转红); `release-export` 预演(`--out` 指向仓内临时目录, 既有 `release-out/` 未动)全部断言通过、A17 转绿; `probe-doc-packaging` 75/0; `probe-panel-guide` 43/0; `probe-regression-set` 4/0(回归集 82 项)。
@@ -115,7 +116,7 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 - 直挂源码, 重启后生效(用户自行重启); 种子条目待盲审后写入运行位 config。
 
 ### 发布
-- **未发布**(截至 2026-12-06): npm 线上无 0.19.0, 发布仓亦无对应 tag / Release —— 依据只读审计实测(2026-12-06, `dtg-audit/release-readiness/A-gates-20261206.md` §6.1 / §6.2); 发 / 不发尚无裁定记录; 核对命令 `node scripts/release-reconcile.mjs 0.19.0`。
+- **未发布**(截至 2026-12-06): npm 线上无 0.19.0, 发布仓亦无对应 tag / Release —— 依据只读审计实测(2026-12-06, 发布就绪审计报告 §6.1 / §6.2); 发 / 不发尚无裁定记录; 核对命令 `node scripts/release-reconcile.mjs 0.19.0`。
 
 ### 版本标记之后的提交(提交时 `package.json` = 0.19.0; 2026-12-06 按 git 历史补录)
 - **文案覆盖种子按盲审收敛口径重建 + 文档口径修正**(`4df128d`, 2026-12-06 12:21; 仅文档与种子草案, 不含 host/client 代码, 提交说明自述版本维持 0.19.0、无需 sync/重启):
@@ -252,7 +253,7 @@ getApp → dsh-cua select() (lib/index.js:1140-1160)
   ⇒ 改实例会漏; 改原型必生效(与本仓「definitions 已包装(prototype)」同一手法)。
 - **父会话定位**: 域会话 header 带 `parentSession`(`dsh-subagent/lib/index.js:308`) ⇒
   `agents.get(parentSession)` 取活 agent。实测域会话 header 原文:
-  `{"parentSession":"session-68bf8805-…","origin":"subagent","delegationDepth":1,"agentPreset":"cua-deep"}`。
+  `{"parentSession":"session-<id>","origin":"subagent","delegationDepth":1,"agentPreset":"cua-deep"}`。
 - **轮询重试**: 沙箱实测服务**晚于本插件就绪**(首挂日志「userQuestions 服务不可得」)
   ⇒ 一次不中就永久放弃 = 静默失效 ⇒ 改为轮询重试(上限约 60s)+失败告警。
 - fail-safe 全覆盖(服务不可得/原型无 ask/取父失败/判定出错 ⇒ 原样放行); 只跳一层
@@ -406,7 +407,7 @@ getApp → dsh-cua select() (lib/index.js:1140-1160)
 - `scripts/probe-panel-ctx-role.mjs` 146/0 = 既有 109 + F 组 23 条(一级 / 二级折叠与 aria-expanded / 共享键 / 分组组序 / 行·组·类三入口的提示词内容 / 全局与角色两通道 / 即复制与弹层同文 / copyText 三路文案与 getter el / 延后取 ref 选中**新**元素 / ref=null 不称已全选 / writeText 同步抛错 / 三条早返回不折叠 / 保护集折叠 / loadFold 默认态 / 不可勾选行不入批量 / ownTools 组头文案) + 变异 XF1–XF14 全部转红。
 - 既有六个面板探针全绿(panel-ctx-role 109→146 / host-parity 85 / layers 26 / client-render 22 / fallback-zero 11 / panel-version 12); 宿主探针 context-gate / preset-rules 不受影响(宿主未改)。
 - 全量回归 64 项: 与本版相关的红只有 `smoke-readme-facts` 的 4 条 README 版本号(文档回写后绿); 其余 9 项红在未改动的 main 上数字完全一致 ⇒ 既有红(`probe-allow-split` / `probe-client-groups` / `probe-panel-merge-mpa` / `probe-panel-v142/v143/v144` / `probe-sandbox-p0` / `probe-source-pending` / `verify-track`)。回归 runner 自本版起给子进程注入隔离 `DSH_HOME`(R16)。
-- 一轮多模型审查(`<dev-workspace>/moa-runs/dsh-dtg-v0181-r1`, 6 路 + 聚合): 无 P0; 两条 P1(无 clipboard API 路径的回退时序 / 冒号前缀被升格为来源)已修; P2 中 ownTools 文案、行信息补齐、截断指引、不可勾选行入批量、writeText 无 try/catch、注入豁免漏名字字段已修; 共享折叠键保留(已有悬停说明); 版本徽标「宿主待重启」假阳性登记 R17。needs_human 三项 grep 门槛(setMsg 声明先于 openPrompt / 无残留直调 setPromptBox / ctxMainAll·ctxBaseAll 在作用域内)全过。
+- 一轮多模型审查(内部多模型审查产物, 6 路 + 聚合): 无 P0; 两条 P1(无 clipboard API 路径的回退时序 / 冒号前缀被升格为来源)已修; P2 中 ownTools 文案、行信息补齐、截断指引、不可勾选行入批量、writeText 无 try/catch、注入豁免漏名字字段已修; 共享折叠键保留(已有悬停说明); 版本徽标「宿主待重启」假阳性登记 R17。needs_human 三项 grep 门槛(setMsg 声明先于 openPrompt / 无残留直调 setPromptBox / ctxMainAll·ctxBaseAll 在作用域内)全过。
 
 ### 发布
 - 纯 client 改动: 生产 symlink 指向 main 工作树, 合入后用户**刷新页面即生效**, 不需重启宿主。⚠ 面板版本徽标在用户下次重启前会显示「宿主 0.18.0 待重启」—— 这是既有判别逻辑(宿主版 ≠ 客户端版)在纯面板升版时的假阳性, 重启后消失(R17)。
@@ -432,7 +433,7 @@ getApp → dsh-cua select() (lib/index.js:1140-1160)
 
 ### 发布流程与回滚
 - client.js 经生产 symlink 刷新页面即生效; host.v2.mjs 需用户手动重启。两步 canary: ① 合入后用真实面板入口给专用角色写一条真实段规则 → 保存 → 派真实子代 → `explain_gate` + 子会话日志 + 台账 → 撤规则(宿主仍 0.17.0, 证「面板写 → 落盘 → 真实子代执法」); ② 用户重启后再跑一次完整 0.18.0 canary(加修复 ③④ 的断言)。tripwire = 存在式: 规则写入时刻(宿主 save 台账 / 文件 mtime)后, 目标角色子代 ≥1 且 `contextRule.sections≥1` 与 `context-filter` 都在, 对照角色 `sections=0`, 窗口内 fatal / gate-error(agentId 非空)= 0。
-- 回滚 = **同包回滚**(`git checkout <0.17.0 tag>` → `sync.ps1 -Only depth-tool-gate` → 重启); 代码回滚不还原配置: 0.18.0 面板写出的 `main_preset_extra_deny=[]` 在 0.17.0 宿主下次保存时被丢 ⇒ 已取消的共用加裁复活, 回滚后首次保存前用 `E:/dsh-sandbox/dtg-canary-config.cjs` 的快照逐键核对。
+- 回滚 = **同包回滚**(`git checkout <0.17.0 tag>` → `sync.ps1 -Only depth-tool-gate` → 重启); 代码回滚不还原配置: 0.18.0 面板写出的 `main_preset_extra_deny=[]` 在 0.17.0 宿主下次保存时被丢 ⇒ 已取消的共用加裁复活, 回滚后首次保存前用 `<local-path>` 的快照逐键核对。
 - 登记未修: R12(工具表勾选态不并入显式禁用, 显示层)、R13 一半(`main_preset_allow` 空数组保存仍丢, 决策 A 裁决保持现状)、R16(27 个老探针未设 `DSH_HOME` 污染生产台账, canary tripwire 须限定 agentId 非空)。
 
 ## v0.17.0 (2026-11-26) —— 上下文控制面（段 / 动态上下文 / agent 自有层工具）
@@ -572,7 +573,7 @@ getApp → dsh-cua select() (lib/index.js:1140-1160)
 - **实现**：新增 `ondemandGuardDecision`（只管 `mcp__` 名；deny 命中拒 / allow 面外拒 / 非 MCP 与无策略放行）与 `attachOndemandGuard`（在 agent scoped ctx 上调 `tools.guard()`，随 scope dispose 自动卸载）。四条路径同源接入：`gateMain` deny/allow、`gateComposed`、`gateAgent` 常规、`preset_deny` 早退分支；名单均为未过滤版，覆盖「裁剪时还没注册」的 on-demand 件。
 - **可观测**：裁剪台账新增 `ondemandGuard`，拒绝记 `ondemand-guard-denied`；`explain_gate` 新增 `guardBlocked` / `guardAllowed` / `guardPolicy` 独立维度，**可见但被拒不计入「裁 N 件」**。
 - **探针**：`probe-ondemand-guard.mjs` 35/0（真 `dsh-tools` + 真 `executeToolBatch` 管线 + 从磁盘源码真调生产判定函数 + 变异对照）；`probe-explain-render-full.mjs` 14/0（新增 guard 渲染三维断言）；全套 53 过 1 红，唯一红为 `probe-router-v145` ⑥a 既有基线（HEAD 导出副本同红）；`smoke-readme-facts` 143/0。
-- **真 on-demand 沙箱端到端**：真实 stdio MCP server（`echo_ok` / `secret_export`）+ `toolLoading:on-demand` + 真 `agents.create()`（不调 prompt）+ 真 `load_tools` + 真执行管线。证据：`deny=0 缺名=1`（restrict 没裁到）；加载后 `visible=true` 而 `restrictable=false`；名单内调用 `isError` 带 guard 理由，名单外真实执行；`explain_gate` 实报 ⛔/✔ 两维。结果 `E:/dsh-sandbox/r8-probe-out.txt` `ok=true`（2026-11-25 17:20 北京）。
+- **真 on-demand 沙箱端到端**：真实 stdio MCP server（`echo_ok` / `secret_export`）+ `toolLoading:on-demand` + 真 `agents.create()`（不调 prompt）+ 真 `load_tools` + 真执行管线。证据：`deny=0 缺名=1`（restrict 没裁到）；加载后 `visible=true` 而 `restrictable=false`；名单内调用 `isError` 带 guard 理由，名单外真实执行；`explain_gate` 实报 ⛔/✔ 两维。结果 `<local-path>` `ok=true`（2026-11-25 17:20 北京）。
 - **实现期回归与修复**：①`wanted` 块级 const 被块外引用导致 deny 模式 `ReferenceError`，提升为函数级 `let`；②两个面板探针的源码文本断言随声明形态放宽；③render 补丁一度吞掉 `const tail`，由 `probe-explain-render-full` 抓出并补回。最终全套回到上述基线。
 - **影响面与回滚**：`host.v2.mjs`、`scripts/probe-{ondemand-guard,explain-render-full,panel-v143,panel-v144}.mjs` 与同日文档；版本号保持 0.16.15。回滚：`git checkout <本条 commit>^ -- depth-tool-gate` → 重启。
 - **生产功能 canary 与正式重启（全过）**：①2026-11-25 17:39:56 北京，旧 pid 36980 热重载 dtg，晚于最终 `host.v2.mjs` mtime 与 commit 0b49911；`dispatch_composed` 实派 `dc-ad5728c4` 返回 OK，台账 `ondemandGuard:"allow"`。②用户于 **21:18:11 北京**自行重启，新 pid **8968**；goal 自动恢复。重启后 10 个 depth0 主会话裁剪记录**全部**带 `ondemandGuard:"deny"`（缺失 0，含本会话），`explain_gate` 无回归；composed 实派 `dc-5196f058` 返回 OK、`ondemandGuard:"allow"`。当前进程 `主会话裁剪异常` / `wanted is not defined` / `explainOndemandGuard 失败` / `ReferenceError` / 非 disposed `TypeError` 均为 0；safe-mode `l1`、`halted=null`、disabledRows 空。既有 `agent/disposed listener threw` 与其他插件告警不属本批。⇒ 既有会话统一重裁已确认，R8 收口。
@@ -613,11 +614,11 @@ agent 侧无法代发 npm）⇒ 推版本号前先问「这一版要不要发 np
 > host 改动 ⇒ 需重启 DSH 生效(dtg 为 symlink, 任何重启即加载最新源)；config(main_preset_allow[aigen-deep]) 下次裁剪即生效, 无需重启。
 
 ### 用户报告原文
-> 「我感觉还是有bug，这个会话文生图不起效，session-3ec6ec78-3db0-4bf2-aae1-370c95e7f1af，还是其派出的文生图不起效」
+> 「我感觉还是有bug，这个会话文生图不起效，session-<id>，还是其派出的文生图不起效」
 
 ### 根因（源码 + 落盘日志双证）
 - DSH 手选 preset 只 append `agent-preset/selected` 事件并更新 **Session projection**(registry:42 明示"读 projection 不读 header"), **不改 header.agentPreset** ⇒ header 冻结在创建值。
-- dtg 旧版只在 `agent/created` 裁剪, gateMain/explain_gate 读 header.agentPreset ⇒ 无切 preset 重裁监听 ⇒ 工具面与归因都停在创建 preset(实测 session-3ec6ec78: cordis-deep 创建后 5s 手选 aigen-deep, 生成四件仍被裁, explain_gate 归因 main_deny/cordis-deep)。
+- dtg 旧版只在 `agent/created` 裁剪, gateMain/explain_gate 读 header.agentPreset ⇒ 无切 preset 重裁监听 ⇒ 工具面与归因都停在创建 preset(实测 session-<id>: cordis-deep 创建后 5s 手选 aigen-deep, 生成四件仍被裁, explain_gate 归因 main_deny/cordis-deep)。
 - 图像六件在 main_deny + baseline_deny；aigen-deep 子代侧 preset_allow 已豁免(子代理可生图), 但**主会话侧无 main_preset_allow** ⇒ depth0/平级会话被 main_deny 裁。
 
 ### 改动
@@ -633,7 +634,7 @@ agent 侧无法代发 npm）⇒ 推版本号前先问「这一版要不要发 np
 
 ### 已知局限
 - DSH registry.select 在会话**首轮开始后锁定** preset 切换(agent-preset/locked) ⇒ 重裁只覆盖首轮前的手选(与报告场景一致)。
-- 已切过 preset 的旧会话(如 session-3ec6ec78)其切换事件早已 fired ⇒ 重启后需**重新选一次 aigen-deep** 触发重裁(或新建会话直接选 aigen-deep)。
+- 已切过 preset 的旧会话(如 session-<id>)其切换事件早已 fired ⇒ 重启后需**重新选一次 aigen-deep** 触发重裁(或新建会话直接选 aigen-deep)。
 
 ## v0.16.13 (2026-11-17) —— main_preset_allow 编辑器重work：生效面起点 + 跨开关记忆 + 清空从零
 
@@ -1041,7 +1042,7 @@ awesome PR 引用 ⇒ **不能原地改写它**（移动 tag = 破坏已发布�
 ### §③ `post-restart-verify` 的用法与归类
 
 ```bash
-cd <sister-repo>
+cd <local-path>
 node scripts/post-restart-verify.mjs          # 重启后验收(本地)
 node scripts/post-restart-verify.mjs --npm    # 追加 npm 上线检查 + G2 三方对账
 ```
@@ -1756,7 +1757,7 @@ cordis-sub)⇒ 新用户实际拿到 **3 个** preset, 仓库源码里的第 4 �
 ### ⑦ ★ MoA 三路盲审的发现与修复(发布前阻断批)
 
 盲审阵容: glm-flagship + kimi-flagship + minimax-flagship ⇒ 两路独立复现同一 P0
-(产物 `<dev-workspace>/moa-runs/dsh-20261115_053707`)。**P0 是本批自己引入的**。
+(产物为内部多模型审查运行目录)。**P0 是本批自己引入的**。
 
 **P0(阻断发布)：「📝 工具说明」页签 100% 崩溃。**
 两个行渲染器 `renderAnnotNeedRow` / `renderAnnotRow` 被定义在 `GatePanel` **之外**

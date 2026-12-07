@@ -118,27 +118,6 @@
                   toolName: subagent_fork
                   # 级联深度: 3 → 12(允许更深的多级派生)
                   maxDepth: 12
-              # v7(2026-09-26): 平级绘图子代理 — provider 'illus' 由本地插件
-              # illus-sibling-probe 注册(平级会话+illus-deep preset, 不继承父工具面)
-              - id: tool-subagent-illus
-                disabled: true
-                name: '@deepseek-ai/dsh-tool-subagent'
-                config:
-                  provider: illus
-                  toolName: illus_subagent
-                  # v11(2026-09-26): backgroundMode 改 one-shot — 官方 continuable
-                  # 后台路径(startContinuable→materialize)硬编码 parentAgent+父
-                  # 组合, child 拿不到 illus-deep 绘图面; one-shot 后台走
-                  # provider.start(平级+illus-deep ✓)。程序化续聊由插件 v11 的
-                  # illus_send_message 工具承担(agents.resume 按 header 恢复)。
-                  backgroundMode: one-shot
-                  # v12(2026-09-26 撞名修复): 此处**禁止** modelSelectionSettings: true —
-                  # spawn 行(tool-subagent :877)已开同开关, 两实例在同一会话作用域
-                  # 各注册一次硬编码同名工具 list_subagent_models → 新建/打开会话
-                  # 全部炸 "already registered in this scope"(官方无改名出口)。
-                  # 起手默认模型如需固定, 用本行 config.agentOptions:{provider,model}
-                  # 静态路由(勿再开 modelSelectionSettings)。
-                  maxDepth: provider-managed
               - id: workflow-ptc
                 name: '@deepseek-ai/dsh-workflow-ptc'
                 config:

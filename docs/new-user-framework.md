@@ -55,7 +55,7 @@
 | preset | 定位 | 工具面 | 能否再派 |
 |---|---|---|---|
 | **`cordis-router`** | 纯编排主会话 | 派单系（subagent-control / subagent / subagent_fork）+ todo + ask + web_fetch + skill + compaction + prompt-slim + role-brief。**零执行**（无 read/write/shell/web_search/MCP）；`tool-workflow` 行禁用 ⇒ 没有 `workflow` | ✅ 能派（`maxDepth: 12`） |
-| **`cordis-sub`** | spawn 派生子代理专用 | 执行件（bash/pwsh/fs/fs-search/jobs/web/todo/cordis/present/skill）+ planning + compaction + delegation 组（同上三件）+ role-brief；**不挂** schedule / goal / plugin-manager / ask-user / subagent-illus / workflow（行标 `disabled: true`） | ✅ 能派（`maxDepth: 12`，可多级级联） |
+| **`cordis-sub`** | spawn 派生子代理专用 | 执行件（bash/pwsh/fs/fs-search/jobs/web/todo/cordis/present/skill）+ planning + compaction + delegation 组（同上三件）+ role-brief；**不挂** schedule / goal / plugin-manager / ask-user / workflow（行标 `disabled: true`） | ✅ 能派（`maxDepth: 12`，可多级级联） |
 | **`dtg-shell`** | 动态组装底座 | **无执行类工具行**（文件、shell、web、jobs、todo 都不挂）；保留 persona / 时间上下文 / compaction / skill 目录相关行（`skill-filesystem`、`tool-skill`）/ prompt-slim / role-brief，工具面由 `dispatch_composed` 的 allow 名单组装 | ❌（面由派单方给定） |
 
 ★ `sci-lite`（文献速查细粒面，源仓曾有的第 4 段）**不在发布态**，导出时被裁掉 —— 想用文献速查，
@@ -89,7 +89,7 @@ tool-bash / tool-pwsh / tool-fs / tool-fs-search / tool-jobs
 tool-schedule[disabled] / command-goal[disabled] / tool-goal[disabled]
 planning(plan-mode) / compaction(compaction-basic + command-compact + tool-result-pruner)
 delegation( tool-subagent-control + tool-subagent + tool-subagent-fork
-           + tool-subagent-illus[disabled] + workflow-ptc + tool-workflow[disabled] )
+           + workflow-ptc + tool-workflow[disabled] )
 tool-ask-user         ← ★ disabled: true（子代**不注册**问用户工具）
 tool-todo / tool-web / tool-cordis / skill-filesystem / tool-skill / present
 tool-plugin-manager[disabled] / prompt-slim

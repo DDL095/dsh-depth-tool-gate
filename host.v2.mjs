@@ -3543,7 +3543,7 @@ function mainProtectedInvisible(cfg, knownByPreset = null) {
  * ★ 为什么不用 header: DSH 手选 preset 只 append agent-preset/selected 事件 + 更新 projection,
  *   **不改 header.agentPreset**(registry:42 明示"读 projection 不读 header") ⇒ header 冻结在创建值。
  *   旧版 gateMain/explain_gate 读 header ⇒ 切 preset 后工具面与归因都停在创建 preset
- *   (实测 session-3ec6ec78: cordis-deep→aigen-deep 不重裁, 生成四件仍被裁)。 */
+ *   (实测 session-<id>: cordis-deep→aigen-deep 不重裁, 生成四件仍被裁)。 */
 function currentPreset(agent) {
 	try {
 		const reg = ROOT_CTX?.get?.("agentPresets");
@@ -5457,7 +5457,7 @@ const list = Array.isArray(names) ? names.map(String).filter(Boolean) : [String(
 	/* [text-override] 「✏️ 文案覆盖」只读页签的数据源(**只读**: 只读 config 与现行工具定义, 不写任何东西)。
 	 * 字节数口径: origBytes / newBytes = 被 replacement 的那段原文 / 覆盖文的 UTF-8 字节;
 	 *   schemaBytesBefore / After = 整个工具 schema(name + description + parameters, 同模型面投影)改写前 / 后的 JSON 字节数
-	 *   —— 便于与 dtg-audit 的 04-token-measure 对账。
+	 *   —— 便于与外部 token 测量脚本对账。
 	 * 原文取自**现行注册定义**(textFace, 缓存); 取不到(工具未注册 / 未知名)⇒ known=false、原文 null、字节数 0。
 	 * warnings = 按**当前配置**现算的完整告警清单(控制台只出一次, 这里每次读都给全) + 存在性结论(与运行时同一口径:
 	 *   视图不可用 / 名字此刻不在现行面 ⇒ 不判「未知工具」—— MCP 工具可能晚注册 —— 只如实说明无法核对)。

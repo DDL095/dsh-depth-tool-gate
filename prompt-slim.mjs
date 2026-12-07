@@ -18,8 +18,7 @@
  * 保留(子代必需): context:file-reference(有 read 的面用 @ 路径)、approval/sandbox/
  *   working-directory 动态 context、persona/time-context 等行集自带段。
  *
- * 挂载: dtg-shell / cordis-sub / sci-lite 三 preset 的 plugins 行(file:// 直指仓内,
- * bundle link 形态=改仓内即生效; 详见 dsh-depth-tool-gate/README 部署节)。 */
+ * 挂载: 随包三个 preset(cordis-router / dtg-shell / cordis-sub) 的 plugins 行(行内引用 = 裸包名子路径 dsh-depth-tool-gate/prompt-slim)。 */
 export const name = "dtg-prompt-slim";
 export const inject = ["systemPrompt"];
 

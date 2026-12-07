@@ -210,7 +210,7 @@
 任选其一:
 
 - **实时**(推荐): 调用 `cordis_inspect(platform="host", provider="Tool", method="listTools")`, 返回 `{ tools: [{ name, description, parameters }, …] }`。
-- **快照**: `<dev-workspace>\dtg-audit\listTools-main-20261204.json`(2026-12-04, 108 件; 结构同上)。**注意时效**: MCP 服务升级后原文会变, 合入前以实时读数为准。
+- **快照**: 内部审计仓的 listTools 快照(2026-12-04, 108 件; 结构同上)。**注意时效**: MCP 服务升级后原文会变, 合入前以实时读数为准。
 
 把目标工具的 `description` 与相关 `parameters` 原文**逐字**复制出来留档。注意 `cordis_inspect` 读到的是**注册定义**, 不含覆盖 —— 这正是「原文」的来源, 也意味着它**不能用来验证覆盖效果**(见第 6 步)。
 
@@ -272,7 +272,7 @@ process.exit(bad.length || !fmt ? 1 : 0);
    - 「⚠」标记: 工具名当前未注册 / 配置告警(结构字段被忽略、条目非法…);
    - 头部「经包装的组装 N 次(实际改写 M 次)· 生效中的 agent K 个」: 新会话跑起来后 M 应当增加。
 3. **行为验证**: 在新会话里直接问模型「工具 X 的参数 Y 的说明是什么」, 或观察实际调用参数(例如 `Cnt` 是否落在合法值内)。
-4. **token 口径**: 想知道省了多少, 用面板给的「整个 schema(前 → 后)」字节数差。**`cordis_inspect listTools` 的输出与 `dtg-audit/scripts/04-token-measure.mjs` 看到的都是注册定义(原文), 不含覆盖** —— 不能拿它们当覆盖后的测量。
+4. **token 口径**: 想知道省了多少, 用面板给的「整个 schema(前 → 后)」字节数差。**`cordis_inspect listTools` 的输出与外部 token 测量脚本看到的都是注册定义(原文), 不含覆盖** —— 不能拿它们当覆盖后的测量。
 
 ### 第 7 步 · 回滚
 
