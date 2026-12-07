@@ -1,6 +1,6 @@
 {
   "name": "dsh-depth-tool-gate",
-  "version": "0.16.15",
+  "version": "0.19.2",
   "private": false,
   "type": "module",
   "description": "Deny-list tool-surface gating for DSH agents: scope subagent and main-session tool visibility, gate newly appearing tools, compose minimal tool surfaces on demand, and audit every decision.",
@@ -39,6 +39,7 @@
   },
   "files": [
     "host.v2.mjs",
+    "host-compat.mjs",
     "composed-render.mjs",
     "client.js",
     "role-briefs.mjs",
@@ -57,14 +58,27 @@
     "prompt-slim.mjs",
     "docs/preset-policy.md",
     "docs/new-user-framework.md",
+    "docs/composed-dispatch.md",
     "docs/roadmap.md",
     "docs/canary-v015.md",
     "docs/panel-guide.md",
     "docs/agent-faq.md",
     "docs/adjustment-guide.md",
+    "docs/config-revision-guide.md",
+    "docs/compatibility.md",
     "docs/troubleshooting.md",
     "docs/audit-schema.md",
+    "docs/release-state-machine.md",
     "docs/tool-annotations.md",
+    "docs/tool-text-override.md",
+    "docs/tool-text-override.seed.json",
+    "docs/context-adjudication-guide.md",
+    "docs/context-gate-flow.drawio",
+    "docs/context-gate-flow.svg",
+    "docs/context-gate-flow.drawio.png",
+    "docs/context-gate-flow.zh.drawio",
+    "docs/context-gate-flow.zh.svg",
+    "docs/context-gate-flow.zh.drawio.png",
     "README.zh.md",
     "docs/banner.svg",
     "docs/gating-flow.svg",
@@ -86,7 +100,8 @@
     }
   },
   "engines": {
-    "node": ">=24.9.0"
+    "node": ">=24.9.0",
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0"
   },
   "main": "./host.v2.mjs",
   "icon": "icon.svg",

@@ -149,9 +149,10 @@
 | `main_preset_extra_deny(<preset>)(主会话按角色禁用)` | 主会话按角色的额外禁用 | 改 `main_preset_extra_deny[preset]` |
 | `baseline_deny(子代基线)` | 子代全局底线闸 | 改 `baseline_deny`；或对**某档 preset** 用 `preset_allow[preset]` 豁免（角色页勾「不禁用」自动写该表） |
 | `preset_extra_deny(<preset>)` | 该 preset 的额外加裁 | 改 `preset_extra_deny[preset]`（角色页勾「禁用」自动写该表） |
-| `preset_allow 正面清单外(<preset>)` | 不在该 preset 的正面清单里 | 把该件加进 `preset_allow[preset]`；若本意是宽松，改用 `preset_extra_deny` 表达 |
+| `preset_allow 豁免集外(<preset>)` | dtg 裁的件, 但走的不是名单通道(子代侧 preset_allow 是**豁免**语义, 非正面清单) | 检查该 preset 的 `preset_extra_deny` / 显式禁用通道 |
 | `lock pending(新工具待裁决)` | 自动发现的新工具，等你裁决 | 面板裁决（决定 seen / 禁用 / 强制） |
 | `lock preset 自带工具(<preset>)(不在本会话的挂载范围)` | 该工具由**别的** preset 声明，本会话没挂载 | 换用声明它的 preset / 挂载它；不是「被禁」而是「没挂」 |
+| `host-restrict(宿主/上游插件裁剪·非 dtg 通道)` | **不是 dtg 裁的**：宿主或上游插件用 `tools.restrict()` 裁的。生产实测：`dsh-timeline` 在 agent scope 上 `restrict({ deny: [...] })` 把它自己那组工具之外的件裁掉 —— 子代面实测命中 6 件（`timeline_tree` / `timeline_tasks` / `timeline_pull` / `timeline_read` / `timeline_reply` / `todo_write`） | 属宿主行为，dtg 面板改不了；若确实需要某件工具，先查是哪个上游插件裁的（`tools.restrict()` **只能裁 inherited 层**工具，own 层工具裁不动） |
 | `dtg-unknown` | 以上都没命中（= 报告缺失，视为缺陷信号） | **报缺陷** ⇒ 每条档位都是这条链的分支，出现它说明归因链漏了一条通道 |
 
 ★ `explain_gate` **只读**（不写 config / 不动 lock / 不改任何 agent 的工具面）

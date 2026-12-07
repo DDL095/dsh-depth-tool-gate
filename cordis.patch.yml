@@ -3,6 +3,7 @@
 #            ② preset-cordis-sub(通用子代面)
 #            ③ preset-dtg-shell(动态组装空壳——dispatch_composed 的必需配套)
 #            ④ preset-cordis-router(纯编排主会话, 可选配套)
+#            (v0.19.1: sci-lite preset 不再随包——它依赖本机 MCP 与本机 profile 的行集, 属定制件, 由 profile 级 patch 提供)
 # 安装: plugin_manager install_bundle(dsh-depth-tool-gate)
 # 配套数据(不在包内, 插件运行时按当前 profile 读写):
 #   <profile>/depth-tool-gate.config.json(策略名单/能力标签表) + lock.json(新工具闸门)
@@ -144,6 +145,7 @@
                   provider: spawn
               - id: tool-workflow
                 name: '@deepseek-ai/dsh-tool-workflow'
+                disabled: true # [v0.19.1] 子代理面禁用 workflow(多代理编排入口; 本机 profile patch 各 preset 同款惯例: workflow-ptc 保留、tool-workflow 禁)
           - id: tool-ask-user
             disabled: true
             name: '@deepseek-ai/dsh-tool-ask-user'
@@ -173,6 +175,12 @@
             name: 'dsh-depth-tool-gate/role-briefs'
             config:
               brief: cordis-sub
+
+    # ── preset-dtg-shell: 最小空壳 preset (2026-11-07, dtg v0.4.2 冒烟修正) ────────
+    # 用途: dispatch_composed 显式绑此 preset, 使子代工具面只剩全局层——agent 自身
+    # scope 注册名不在 restrictableNames(dsh-tools:497-505), 绑空壳后 allow 名单可
+    # 精确控制全局面; 不传 preset 时 tool-web/fs 等既不可见也不可裁(11-07 实测)。
+    # 行集=persona+time-context+compaction+skill 目录, 零工具行(含 todo 也不挂)。
     - id: preset-dtg-shell
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -300,6 +308,7 @@
                   provider: spawn
               - id: tool-workflow
                 name: '@deepseek-ai/dsh-tool-workflow'
+                disabled: true # [v0.19.1] 同 cordis-sub: workflow-ptc 保留(workflowEngine 提供者)、tool-workflow 禁
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:

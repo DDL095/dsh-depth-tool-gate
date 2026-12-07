@@ -14,7 +14,9 @@
  *
  * briefs 目录 = 本文件所在目录的 agents-briefs/; brief 值仅允许纯文件名
  * (拒绝路径分隔符, 与官方 resolveInstructionFileCandidates 同过滤口径)。
- * 文件缺失/无 config 时 warn 并跳过(不阻断会话, 引导缺位优于会话失败)。 */
+ * 文件缺失/无 config 时 warn 并跳过(不阻断会话, 引导缺位优于会话失败)。
+ * [v0.19.1] 只缺 <brief>.md 而 _common.md 在时: 仍注入通用段(不阻断), 但 warn + 台账
+ * reason:"role-missing"(此前静默只注入通用段、不记台账)。 */
 export const name = "dtg-role-brief";
 /* ★ 注入清单**不含 profileContext**(实测权衡, 2026-11-15):
  *   目录文本若要动态取 config.capabilities, 需 ctx.get("profileContext")。
@@ -87,6 +89,12 @@ export function apply(ctx, config) {
 		console.warn(`[dtg-role-brief] agents-briefs/ 下既无 _common.md 也无 ${brief}.md——跳过注入`);
 		logAudit({ brief, reason: "both-missing", impact: "子代无 role 引导(静默降级, 已可见化)" });
 		return () => {};
+	}
+	if (role === void 0) {
+		/* [v0.19.1] 缺岗位引导文件不许静默: 通用段照常注入(会话不阻断), 但留痕 ——
+		 * 台账事件与既有的 role-brief-missing 同文件同类型(面板「台账」Tab 与 agent 问答可查)。 */
+		console.warn(`[dtg-role-brief] agents-briefs/ 下缺 ${brief}.md —— 只注入通用段(_common.md), 该子代无岗位专属引导`);
+		logAudit({ brief, reason: "role-missing", impact: "只注入 _common.md 通用段; 无岗位专属引导(职责/回执要求只能以派单 prompt 为准)", common: true });
 	}
 	/* [v0.16.0 §2] 能力标签目录注入(仅**决策面**角色)。
 	 * ★ 为什么只给决策面: 决策面需要「能派哪些能力」来选型; 执行面自己带

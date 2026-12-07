@@ -1,5 +1,5 @@
 {
-  "_note": "子代理工具面负面清单(dsh-depth-tool-gate)。baseline=depth>0 全裁; preset_allow=按 preset 豁免; preset_extra_deny=按 preset 加裁; main_deny=depth0 主会话显式裁(核心能力照裁, 只提示, 无任何强制保护); autoDenyNew=lock 新见工具默认拦截; capabilities=能力标签表(dispatch_composed 动态面, 存在则整体覆盖内置, 删键恢复内置)。本文件的 baseline_deny 与 host 内置 DEFAULT_BASELINE 同源同值(由内置表生成); 缺省策略=host 内置表, 面板保存以本文件为准。保存即生效(仅之后创建的 agent)。 preset_rules=每 preset 专属配置(见 docs/preset-policy.md §3.3)。",
+  "_note": "子代理工具面负面清单(dsh-depth-tool-gate)。baseline=depth>0 全裁; preset_allow=按 preset 豁免; preset_extra_deny=按 preset 加裁; main_deny=depth0 主会话显式裁(官方核心工具可裁, 保存时提醒与确认, 要禁用建议另开 preset; dtg 自注册工具在无 keep-only 清单的主会话硬保护不可裁); autoDenyNew=lock 新见工具默认拦截; capabilities=能力标签表(dispatch_composed 动态面, 存在则整体覆盖内置, 删键恢复内置)。本文件的 baseline_deny 与 host 内置 DEFAULT_BASELINE 同源同值(由内置表生成); 缺省策略=host 内置表, 面板保存以本文件为准。面板保存前预览确认、自动备份并记台账; 保存即生效(仅之后创建的 agent)。 preset_rules=每 preset 专属配置(见 docs/preset-policy.md §3.3)。 tool_text_override=工具文案覆盖: 只替换发给模型的工具说明/参数说明(description)文本, 不改任何结构字段; 缺省或为空=完全不介入(见 docs/tool-text-override.md)。 main_gate=主会话闸门三态: 键缺省=沿用旧行为(有配置文件即治理主会话); true=治理; false=主会话闸门跳过(子代理治理照常)。本文件是新装首次启动落盘的默认配置; 落盘不带 main_gate 键(= 新装默认治理主会话: 安装本插件即希望治理与管控; 面板可显式改 true/false)。此缺省只影响全新安装(配置文件不存在的首启), 已有配置文件里的 main_gate 原样保留。",
   "enabled": true,
   "preset_allow": {},
   "preset_extra_deny": {},
@@ -7,6 +7,9 @@
   "preset_deny": [],
   "preset_rules": {
     "_note": "每 preset 一份专属配置(docs/preset-policy.md §3.3)。deny=该 preset 内显式禁用(无豁免); exempt=豁免哪些自动机制(本期只支持 \"auto\"=不受理 autoDenyNew 自动闸门; 只影响 pending 通道, 底线闸与显式禁用照常生效); allow=严格 keep-only 正面清单(null=不启用, 默认不启用 —— 启用会裁掉域 preset 自带的工具)。非法值在保存时被拒绝(fail-loud)。"
+  },
+  "tool_text_override": {
+    "_note": "工具文案覆盖(详见 docs/tool-text-override.md; 面板「✏️ 文案覆盖」页只读展示)。结构: { \"<工具名>\": { \"description\": \"<整段替换工具说明>\", \"parameters\": { \"<参数名>\": { \"description\": \"<替换该参数说明>\" } }, \"_note\": \"<改动意图>\" } }。只允许替换 description 文本; name/type/enum/required/additionalProperties 等结构字段一律不认(写了会被忽略并在控制台告警一次); 工具名不在当前注册面 => 告警一次、不抛错、条目保留。缺省 / 空对象 / 仅本 _note => 完全不介入(零行为变化)。只对之后创建的 agent 生效(运行中的会话不变, 无需重启)。"
   },
   "baseline_deny": [
     "generate_image",
@@ -28,7 +31,6 @@
     "plugin_manager",
     "provenance_audit",
     "video_cap_probe",
-    "simulate_prune",
     "create_goal",
     "get_goal",
     "update_goal",

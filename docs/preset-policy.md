@@ -97,6 +97,7 @@ MCP server 一升级就得重抄 —— 这是不可持续的配置形态。
 | M10 | `run_code` 是 PTC 保留传输，**不注册进工具表、不受 restrictions** ⇒ keep-only 不影响它 | dsh-tools:440、:463；dsh-tool-executor-ptc:1755-1758 |
 | M11 | `restrict()` 校验原子：allow/deny 名单里的名字必须全在 `restrictableNames` 内，否则 **整体 throw**（空名单/未知名/run_code 同） | dsh-tools:464-466、:458 |
 | M12 | 宿主**没有**任何「声明 preset 完整工具面」的键；行级 `toolFilter` 已被官方移除并 throw | dsh-agent-preset:13-19；dsh-tool-subagent:346 |
+| M13 | MCP server 配 `toolLoading: 'on-demand'`（默认 `eager`）时，工具**不进**注册表；系统提示列出目录，模型调 `mcp__<server>__load_tools` 后被加载的工具注册到**调用方 agent 自己的 own 层** ⇒ 按 M4，dtg 的 `restrict()` 对它们**无效**（只能裁加载器本身）。按名禁止已加载的工具须用执行 guard（`tools.guard()`）—— **dtg 已接入该通道**（`ondemandGuardDecision` / `attachOndemandGuard`，四条路径各挂一把，见 `versions.md` 同日条与 R8） | dsh-mcp-client `config.ts:67,85`（默认 eager）、`connection.ts:142-143`（接线）、`tool-loading.ts:137,149`（`createScope(this.ctx, agent)` + 在其 own 层 `register`）；dsh-tools `:453-468`、`:472`、guard `:650`/`checkGuards` `:658`；dsh-mcp-client README「已知限制·按需加载不受工具限制约束」 |
 
 ---
 
@@ -273,8 +274,10 @@ const legacy = [...new Set([...base, ...pending].filter((n) => !exempt.has(n)).c
 
 | preset | `preset_allow` 件数 | 与 `baseline_deny` 的交集 |
 |---|---|---|
-| illus-deep | 6 | **6 件**（image 六件全部豁免） |
-| aigen-deep | 6 | **6 件** |
+| illus-deep | 7 | **7 件**（image 七件全部豁免；第七件 `decompose_image_layers` 于 2026-12-04 19:18 北京补入） |
+| aigen-deep | 7 | **7 件**（同上，2026-12-04 18:48 北京补入） |
+| paint-deep | 1 | **1 件**（`decompose_image_layers`；2026-12-04 19:18 北京**新建键** —— 原口径无此域的子代豁免，属扩展，见 `docs/tool-annotations.md` §3.7） |
+| gallery-deep | 1 | **1 件**（同上） |
 | cordis-router | 18 | **3 件**（`dispatch_composed` / `preset_dispatch` / `preset_send_message`）—— ★ `ask_user_question` 已于 2026-11-15 移出豁免集（用户裁定：平级外送与向下级联可接受，**唯独 ask 不可接受** ⇒ 子代不许直接问用户）；主会话侧由 `main_preset_allow["cordis-router"]` 单独保留 ask + `describe_tools` |
 | ppt / excel / word-deep | 3 / 59 / 120 | 0（这些是正向白名单，与底线闸无交集） |
 
@@ -388,7 +391,7 @@ golden(preset, depth) = { effective: string[], denied: string[], missing: string
 | `preset_allow`（子代=豁免 / 主=keep-only，双语义） | 拆键（§10）：子代侧语义**逐字不变**；主会话侧回落读改为**显式告警 + 面板一键拆分** | ★ 裁决③ 本期解决 |
 | `preset_extra_deny`（无条件叠加） | 保留 | 语义与豁免权分离 |
 | `main_deny` / `main_preset_allow` | 保留 | 主会话侧不变 |
-| `capabilities`（组装面） | 保留 | 与 preset 面独立 |
+| `capabilities`（组装面） | 保留 | 与 preset 面独立；标签表、派发与回执的完整规则见 `composed-dispatch.md` |
 | lock `pending`（全域无差别） | **pending 域收窄为 global**；preset 层新名标 `state:"preset"` 只记账 | ★ P0 |
 | client.js `GROUPS` / `KEEP_LIST` 硬编码 | **host 下发**，按 server 自动成组 | ★ P1 |
 | 面板快照 `view(undefined)` | 全局层 + **逐 preset 归属面** | ★ P1 |
@@ -405,6 +408,7 @@ golden(preset, depth) = { effective: string[], denied: string[], missing: string
 - **不自动改生产配置**：迁移显式、可见、可回滚。
 - **不做「全禁只剩 chatbot 也不拦」**：底线闸与显式 deny 永远有效。
 - **不做逐轮可变面**：需 `when` 钩子 + 注册生命周期管理，与「不改宿主」冲突 ⇒ 独立议题。
+- **`restrict()` 不治理 MCP 按需加载进来的工具**（M13）：`toolLoading: 'on-demand'` 的 server 把工具注册到 agent own 层，四条通道全部走 `restrict()`，对此无能为力。**补法 = 执行 guard 通道**（已接入）：在 agent scoped ctx 上挂 `tools.guard()`，按各路径同一份名单做执行期拒绝；非 MCP 名不归该通道管。本机现状：全部 MCP 行为 `eager`（生产 patch `toolLoading` 0 处、锁文件无任何 `load_tools`），该通道当前零命中。
 
 ---
 
@@ -460,7 +464,7 @@ golden(preset, depth) = { effective: string[], denied: string[], missing: string
 | `preset_allow[p]` | 子代（depth>0） | 对 `baseline_deny ∪ pending` 的**豁免集**（现状语义，逐字保真） | 黑名单弱 |
 | `main_preset_allow[p]` | 主会话（depth0） | **keep-only 正面清单**（现状语义，逐字保真） | keep-only 强 |
 
-**唯一的语义变更 = 取消主会话侧对 `preset_allow` 的回落读。**
+**语义不变：`resolveMainAllow` 在没配 `main_preset_allow[p]` 时仍回落读 `preset_allow[p]` 当该主会话的 keep-only 清单，并记 `allow-fallback` 告警（迁移期行为见 §10.3）。拆键是把两份语义显式分开的手段，不是语义变更。**
 
 ### 10.3 迁移期兼容（双读→单读的安全过渡）
 

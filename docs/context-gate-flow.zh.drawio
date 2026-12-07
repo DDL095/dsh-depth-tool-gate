@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="30.0.1">
+  <diagram id="context-gate-flow-zh" name="上下文治理(zh)">
+    <mxGraphModel dx="1640" dy="2140" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1640" pageHeight="2140" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="dtg 上下文治理流程: 治理对象 → 名单通道 → 执法 → 面板闭环 → 观测与验证" style="text;html=1;align=center;verticalAlign=middle;fontSize=20;fontStyle=1;fontColor=#1a1a1a;" vertex="1" parent="1">
+          <mxGeometry x="60" y="20" width="1540" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="band1" value="① 治理对象(三类可裁 + 一类只读)" style="swimlane;startSize=30;container=1;collapsible=0;whiteSpace=wrap;html=1;fontSize=14;fontStyle=1;align=left;spacingLeft=12;fillColor=#dae8fc;strokeColor=#6c8ebf;swimlaneFillColor=#ffffff;" vertex="1" parent="1">
+          <mxGeometry x="60" y="70" width="1540" height="340" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="&lt;b&gt;系统提示静态段&lt;/b&gt;&lt;br&gt;清单写法 &lt;font face=&quot;Courier New&quot;&gt;section:&amp;lt;段名&amp;gt;&lt;/font&gt;&lt;br&gt;例: section:computer-use:dsh-cua(12,782 字节)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="band1">
+          <mxGeometry x="20" y="50" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="&lt;b&gt;动态上下文&lt;/b&gt;&lt;br&gt;清单写法 &lt;font face=&quot;Courier New&quot;&gt;context:&amp;lt;名字&amp;gt;&lt;/font&gt;&lt;br&gt;例: context:skill-supply-update-notice" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="band1">
+          <mxGeometry x="520" y="50" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="&lt;b&gt;自有层工具&lt;/b&gt;&lt;br&gt;清单写法 裸名&lt;br&gt;例: &lt;font face=&quot;Courier New&quot;&gt;cua_run_code&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="band1">
+          <mxGeometry x="1020" y="50" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" value="&lt;b&gt;保护集(只读)&lt;/b&gt;: harness:identity / deployment:persona-prefix / deployment:persona-suffix / working-directory:current / approval:policy / sandbox:policy / subagent:identity —— 宿主不裁; 写进 deny 型名单则整次保存被拒" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="band1">
+          <mxGeometry x="20" y="170" width="1500" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" value="&lt;b&gt;旁注&lt;/b&gt;: 名单里第一个冒号前的 section: / context: 是&lt;b&gt;通道前缀&lt;/b&gt;; 段名自带的冒号前缀(tool: / mcp: / ui: / harness: / computer-use: …)是&lt;b&gt;语义类别&lt;/b&gt;, 不是注入者" style="rounded=0;dashed=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#666666;align=left;spacingLeft=10;" vertex="1" parent="band1">
+          <mxGeometry x="20" y="260" width="1300" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="band2" value="② 名单通道(不新增配置键, 复用现有五张名单)" style="swimlane;startSize=30;container=1;collapsible=0;whiteSpace=wrap;html=1;fontSize=14;fontStyle=1;align=left;spacingLeft=12;fillColor=#fff2cc;strokeColor=#d6b656;swimlaneFillColor=#ffffff;" vertex="1" parent="1">
+          <mxGeometry x="60" y="610" width="1540" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="b0" value="规则在 agent/created 时派生、随 agent 固定, 只对之后创建 / 恢复的 agent 生效" style="rounded=0;dashed=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#666666;align=left;spacingLeft=10;" vertex="1" parent="band2">
+          <mxGeometry x="20" y="50" width="1500" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="b1" value="&lt;b&gt;子代角色&lt;/b&gt;&lt;br&gt;preset_rules[p].deny&lt;br&gt;∪ (baseline_deny − preset_allow[p]) ∪ preset_extra_deny[p]&lt;br&gt;→ effectiveDeny() → applyContextRule()" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="band2">
+          <mxGeometry x="20" y="120" width="460" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="b2" value="&lt;b&gt;主会话 · 负面叠加&lt;/b&gt;&lt;br&gt;main_deny ∪ main_preset_extra_deny[p]&lt;br&gt;(未配时回落 preset_extra_deny[p])&lt;br&gt;∪ preset_rules[p].deny → gateMain()" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="band2">
+          <mxGeometry x="520" y="120" width="460" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="b3" value="&lt;b&gt;主会话 · 正面清单(keep-only)&lt;/b&gt;&lt;br&gt;仅 preset_rules[p].deny 生效&lt;br&gt;写在正面清单里的前缀条目被忽略(台账 context-rule-unsupported)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="band2">
+          <mxGeometry x="1020" y="120" width="460" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="band3" value="③ 执法" style="swimlane;startSize=30;container=1;collapsible=0;whiteSpace=wrap;html=1;fontSize=14;fontStyle=1;align=left;spacingLeft=12;fillColor=#ffe6cc;strokeColor=#d79b00;swimlaneFillColor=#ffffff;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1130" width="1540" height="270" as="geometry" />
+        </mxCell>
+        <mxCell id="c1" value="&lt;b&gt;段 → 改写成作废形态(retire)&lt;/b&gt;&lt;br&gt;新 agent 整段不再渲染;&lt;br&gt;存量会话追加一条作废声明" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="band3">
+          <mxGeometry x="20" y="50" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="c2" value="&lt;b&gt;动态上下文 → 直接过滤&lt;/b&gt;&lt;br&gt;required 的不裁" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="band3">
+          <mxGeometry x="520" y="50" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" value="&lt;b&gt;自有层工具 → 定义不可见 + 调用被拒&lt;/b&gt;&lt;br&gt;发给模型的定义里不可见;&lt;br&gt;调用被 guard 拒绝" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="band3">
+          <mxGeometry x="1020" y="50" width="460" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" value="&lt;b&gt;旁注&lt;/b&gt;: 按需 MCP 件不走这条派生, 仍由 restrict + guard 管" style="rounded=0;dashed=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#666666;align=left;spacingLeft=10;" vertex="1" parent="band3">
+          <mxGeometry x="20" y="180" width="740" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" value="&lt;b&gt;旁注&lt;/b&gt;: 失败姿态 = 工具裁剪 fail-closed; 段 / 上下文过滤失败则不裁并记 fatal 台账" style="rounded=0;dashed=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#666666;align=left;spacingLeft=10;" vertex="1" parent="band3">
+          <mxGeometry x="780" y="180" width="740" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="band4" value="④ 面板闭环(v0.17.0 面板 → v0.18.0 按角色 → v0.18.1 解读即复制)" style="swimlane;startSize=30;container=1;collapsible=0;whiteSpace=wrap;html=1;fontSize=14;fontStyle=1;align=left;spacingLeft=12;fillColor=#e1d5e7;strokeColor=#9673a6;swimlaneFillColor=#ffffff;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1460" width="1540" height="390" as="geometry" />
+        </mxCell>
+        <mxCell id="d1" value="&lt;b&gt;「上下文治理」(全局)&lt;/b&gt; &lt;font color=&quot;#888888&quot;&gt;v0.17.0&lt;/font&gt;&lt;br&gt;四张表: 段 / 动态上下文 / 自有层工具 / 保护集" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="20" y="90" width="320" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d2" value="&lt;b&gt;「上下文治理」(本角色)&lt;/b&gt; &lt;font color=&quot;#888888&quot;&gt;v0.18.0&lt;/font&gt;&lt;br&gt;两个角色页各一张表, 勾选写进该角色现有名单&lt;br&gt;带「跨层」「两层共用」徽标" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="360" y="90" width="320" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d5" value="&lt;b&gt;行 / 组 / 表 的解读按钮&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#888888&quot;&gt;v0.18.1&lt;/font&gt; 每批 ≤ 8;&lt;br&gt;宿主不裁的行不入批" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="720" y="90" width="200" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d6" value="&lt;b&gt;生成裁决提示词&lt;/b&gt;&lt;br&gt;面板已知信息: 字节 / 观测 / 首见·最近 / 出现于哪些 agent / 两层或本角色状态与原因&lt;br&gt;+ 通道枚举 + 硬规则" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="960" y="90" width="360" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d7" value="&lt;b&gt;立即复制到剪贴板&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="1360" y="90" width="160" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d3" value="&lt;b&gt;勾选保存&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="20" y="280" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="d10" value="&lt;b&gt;回面板按建议勾选&lt;/b&gt;&lt;br&gt;(用户确认)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="420" y="280" width="260" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="d9" value="&lt;b&gt;agent 裁决要点&lt;/b&gt;&lt;br&gt;provenance_audit 看字节频次 → 找到并读注入源正文&lt;br&gt;→ 四问 → 逐条 VERDICT 四槽位 → 回写前须用户确认" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="740" y="280" width="400" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="d8" value="&lt;b&gt;新开会话粘贴给 agent&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#ffffff;strokeColor=#9673a6;" vertex="1" parent="band4">
+          <mxGeometry x="1200" y="280" width="320" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="band5" value="⑤ 观测与验证" style="swimlane;startSize=30;container=1;collapsible=0;whiteSpace=wrap;html=1;fontSize=14;fontStyle=1;align=left;spacingLeft=12;fillColor=#d5e8d4;strokeColor=#82b366;swimlaneFillColor=#ffffff;" vertex="1" parent="1">
+          <mxGeometry x="60" y="1950" width="1540" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="&lt;b&gt;provenance_audit&lt;/b&gt;&lt;br&gt;只读: 注册名(段/上下文名, 非注入来源) / 字节 / 频次&lt;br&gt;注入者须搜源码" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="band5">
+          <mxGeometry x="20" y="50" width="350" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="&lt;b&gt;运行时观测清单&lt;/b&gt;&lt;br&gt;仅内存, 面板数据源" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="band5">
+          <mxGeometry x="400" y="50" width="350" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="&lt;b&gt;explain_gate&lt;/b&gt;&lt;br&gt;contextGate: 本 agent 实际生效的规则与最近一次组装处置; ownTools" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="band5">
+          <mxGeometry x="780" y="50" width="350" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="&lt;b&gt;台账 audit.jsonl&lt;/b&gt;&lt;br&gt;context-filter / own-tool-filter / keep-only-empty" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="band5">
+          <mxGeometry x="1160" y="50" width="350" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e_b1_b2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#555555;fontSize=11;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="band1" target="band2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_b1_b2_lbl" value="清单写法(section: / context: / 裸名)进入名单" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="e_b1_b2">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_a4_b2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#b85450;dashed=1;fontSize=11;exitX=0.8933;exitY=1;exitDx=0;exitDy=0;entryX=0.8831;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="a4" target="band2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_a4_b2_lbl" value="写进 deny 型名单 → 整次保存被拒" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontColor=#b85450;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="e_a4_b2">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_b1_c1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#555555;exitX=0.4;exitY=1;exitDx=0;exitDy=0;entryX=0.4;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="b1" target="c1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_b1_c2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#555555;exitX=0.65;exitY=1;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="b1" target="c2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="379" y="1060" />
+              <mxPoint x="738" y="1060" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_b1_c3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#555555;exitX=0.85;exitY=1;exitDx=0;exitDy=0;entryX=0.2;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="b1" target="c3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="471" y="960" />
+              <mxPoint x="1212" y="960" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_b2_c1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#555555;exitX=0.15;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="b2" target="c1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="669" y="1010" />
+              <mxPoint x="425" y="1010" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_b2_c2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#555555;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="b2" target="c2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_b2_c3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#555555;exitX=0.85;exitY=1;exitDx=0;exitDy=0;entryX=0.8;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="b2" target="c3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="991" y="910" />
+              <mxPoint x="1488" y="910" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_b3_c3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#555555;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="b3" target="c3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_b3_c3_lbl" value="preset_rules.deny 中的非 MCP 自有层裸名→定义隐藏+guard; 同通道段/上下文照常 retire/filter" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="e_b3_c3">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_d1_d3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="d1" target="d3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d1_d3_lbl" value="勾选" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontColor=#9673a6;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="e_d1_d3">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_d2_d3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.8;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="d2" target="d3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="580" y="1700" />
+              <mxPoint x="336" y="1700" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_d2_d3_lbl" value="勾选" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontColor=#9673a6;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="e_d2_d3">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_d1_d5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="d1" target="d5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="240" y="1510" />
+              <mxPoint x="880" y="1510" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_d2_d5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d2" target="d5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d5_d6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d5" target="d6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d6_d7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d6" target="d7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d7_d8" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="d7" target="d8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d8_d9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d8" target="d9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d9_d10" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d9" target="d10">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d10_d3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d10" target="d3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_d10_d3_lbl" value="建议" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontColor=#9673a6;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="e_d10_d3">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_d3_b2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#9673a6;strokeWidth=2;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="d3" target="band2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="30" y="1785" />
+              <mxPoint x="30" y="745" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_d3_b2_lbl" value="写入②的名单" style="edgeLabel;html=1;align=left;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontColor=#9673a6;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="e_d3_b2">
+          <mxGeometry x="0.49" y="0" relative="1" as="geometry">
+            <mxPoint x="14" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_e2_b4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#82b366;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.3734;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="e2" target="band4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_e2_b4_lbl" value="面板数据源" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontSize=11;fontColor=#82b366;labelBackgroundColor=#ffffff;" vertex="1" connectable="0" parent="e_e2_b4">
+          <mxGeometry x="0" y="0" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

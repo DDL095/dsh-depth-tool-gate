@@ -141,7 +141,6 @@
 | `create_goal` / `get_goal` / `update_goal` | 宿主 goal | 多轮目标管理 | 🚫 | goal 是主会话生命线；子代理建 goal 会劫持宿主续轮 |
 | `set_goal_durable` | 第三方 goal 插件 | goal 重启免疫登记 | 🚫 | 同上，且涉及白名单写 |
 | `schedule_create` / `schedule_edit` / `schedule_list` / `schedule_view` | dsh-tool-schedule | 定时任务管理 | 🚫 | 定时是主会话职权；子代理建 schedule 会跨会话残留 |
-| `simulate_prune` | 宿主(TEST-ONLY) | 行为克隆压缩裁剪器 | 🚫 | 演示/验证专用，生产会话禁碰 |
 
 ### 1.4 派单与编排（分层职权：🚫/⚖️/forced）
 
@@ -151,7 +150,7 @@
 | `subagent_fork` | dsh-tool-subagent（preset 组注册） | 派继承父上下文的子代理 | 🔒 forced | 同上 |
 | `illus_subagent` | dsh-tool-subagent（illus provider） | Illustrator 绘图域平级派单 | 🚫 | 绘图域专用通道，普通子代理用不到（在 baseline） |
 | `interrupt_agent` / `list_agents` / `send_message` | dsh-tool-subagent-control | 子代理树管理 | ✅ | 有下级的子代理（foreman 类）需要；只读+定向 |
-| `workflow` | dsh-tool-workflow（官方内置，cordis preset :109 挂载） | JS 脚本编排 subagent 群（agent/pipeline/parallel 钩子） | ✅（当前裁定） | DEFAULT_BASELINE 含它但盘上 config 已移除=子代理可编排；防套娃由 maxDepth 管。若要收紧改回 deny 即可 |
+| `workflow` | dsh-tool-workflow（官方内置；随包两段 preset 都把 `tool-workflow` 行标 `disabled: true`） | JS 脚本编排 subagent 群（agent/pipeline/parallel 钩子） | ✅（当前裁定） | 内置 `DEFAULT_BASELINE` 含它；运行位是否裁由你的 `config.json` 决定 —— 运行位移除 = 该 preset 行启用了 `tool-workflow` 的子代理可编排，防套娃由 maxDepth 管。若要收紧改回 deny 即可 |
 | `list_subagent_models` | 宿主 | 查子代理可用模型 | ✅ | 派单前选型用 |
 
 > `workflow` 身世：官方包 `@deepseek-ai/dsh-tool-workflow`（"Model-facing workflow tool: run a JavaScript orchestration script over ctx.workflowEngine"），0.2.x 线自带，非插件引入。适合一次性大规模 fan-out（多文件审计/迁移/对抗验证）；单两次派发用 `subagent` 更省。
@@ -200,7 +199,7 @@
 
 ### 2.3 技能供应链插件（🚫 全 deny）
 
-`skill_supply_update` / `skill_supply_update_check` / `skill_supply_pull` / `skill_supply_refresh` / `skill_supply_sync` / `skill_supply_add_repo` / `skill_supply_status` —— 七件全在 baseline。理由：供应链变更（git pull/物化/索引重建）是主会话运维职权，多会话并发拉取有台账竞争风险。
+`skill_supply`（单件工具，必填参数 `action` 区分 status/update_check/pull/refresh/sync/update/add_repo 七个动作）—— 在 baseline。理由：供应链变更（git pull/物化/索引重建）是主会话运维职权，多会话并发拉取有台账竞争风险。
 
 ### 2.4 多模型协作插件（🚫 全 deny 九件）
 
@@ -270,7 +269,7 @@ server 头注：v4.3，统一学术搜索 MCP（智能代理路由）。NCBI+Ope
 
 | 工具 | 作用 | 子代理 | 注 |
 |---|---|---|---|
-| `understand_image` | LLM 视觉分析（URL/本地路径） | ✅ | 图像识别分级编排 L1 双路之一 |
+| `understand_image` | LLM 视觉分析（URL/本地路径） | ✅ | 图像识别编排语义交叉验证路（视觉路由原生自读优先） |
 | `web_search` | MiniMax 网页搜索（双源纪律之二） | ✅ | |
 
 ### 3.5 paddleocr（OCR，✅）
@@ -285,9 +284,25 @@ server 头注：六个 serverName（gemini-review/codex/gemini-cli/minimax-chat/
 
 `mcp__codex__codex`、`mcp__codex__codex-reply`、`mcp__gemini-cli__ask-gemini`、`mcp__gemini-cli__help`、`mcp__gemini-cli__ping`、`mcp__gemini-cli__sandbox-test`、`mcp__gemini-review__review`、`mcp__gemini-review__review_reply_start`、`mcp__gemini-review__review_start`、`mcp__gemini-review__review_status`、`mcp__gemini-review__shim_status`、`mcp__llm-chat__chat`、`mcp__llm_chat__chat`、`mcp__minimax-chat__minimax_chat`、`read_mcp_resource` 除外（官方件，见 1.5）。
 
-### 3.7 官方第三方 dsh-image-gen（画廊六件，🚫 baseline deny + 域豁免）
+### 3.7 官方第三方 dsh-image-gen（画廊七件，🚫 baseline deny + 图像四域豁免）
 
-`generate_image` / `generate_images` / `edit_image` / `find_inspiration` / `canvas_state` / `view_canvas`。理由：绘图域专属，经 illus-deep/aigen-deep preset_allow 豁免（域会话可用）；普通子代理派绘图=错位。canvas 两件是画布人机闭环的机器半，主会话低频用。
+`generate_image` / `generate_images` / `edit_image` / `find_inspiration` / `canvas_state` / `view_canvas` / `decompose_image_layers`。理由：绘图域专属，普通子代理派绘图=错位。canvas 两件是画布人机闭环的机器半，主会话低频用。
+
+**豁免口径（2026-12-04 扩展）**：原口径（2026-11-10 快照）只点名派单域面 **illus-deep / aigen-deep**；本次按用户裁定扩至**图像四域** aigen-deep / illus-deep / paint-deep / gallery-deep —— 后两者是**主会话分区**，原只靠 `main_preset_allow` 管主会话，本次**新建其子代豁免键**（`preset_allow[paint-deep]` / `preset_allow[gallery-deep]`），属超出原口径的扩展。
+
+**第七件 `decompose_image_layers`（2026-12-04 随 dsh-image-gen 0.12.5 + Seedream 5.5 升级出现）**
+
+| 时刻（北京） | 事件 |
+|---|---|
+| 2026-12-04 13:09:54（05:09:54Z） | 自动初标（`annotations.json`，`source: auto`，说明取自工具 description） |
+| 2026-12-04 13:11:27（05:11:27Z） | lock 首次发现（`firstSeen`） |
+| 2026-12-04 18:44:15（10:44:15Z） | 面板裁决入 `baseline_deny`（`ruledAt`）—— ★ **漏了本节既定的域豁免** ⇒ aigen-deep / illus-deep 一度也被裁 |
+| 2026-12-04 18:48:56 | 第一轮补救：`main_deny` 加该件（负面叠加制主会话角色全裁）+ aigen-deep 子代豁免 + aigen-deep 主会话正面清单 |
+| 2026-12-04 19:18:19 | 第二轮（用户裁定「图像相关 preset 全保留」）：paint-deep / gallery-deep 主会话正面清单各加该件 + 新建两者子代豁免键 + illus-deep 共用键（该 preset 未配 `main_preset_allow` ⇒ 主会话回落共用键，一处同时满足子代豁免与主会话 keep-only） |
+| 2026-12-04 19:20 | 实测（`preset_dispatch` / `illus_subagent`，depth=1）：aigen-deep 67/138、paint-deep 61/138、gallery-deep 61/138、illus-deep 163/233 均可见；sci-scout 43/114 被 `baseline_deny` 裁（对照成立） |
+
+★ **插件层口径**：`dsh-image-gen` 三个实例（host 行 / illus-deep 块内 / aigen-deep 块内）的 `disableTools` 均未含该件 ⇒ 插件层默认全注册（`image-gen-tool-gates` 补丁 README 的「可关 6 工具」清单是 0.8.7 时代写的，未跟上 0.12.5 的第七件）；本节的治理**全部由 dtg 名单承担**。
+★ **内建蓝本不动**：`DEFAULT_BASELINE`（39 件）与 `config.default.json` 未含该件（`probe-baseline-sync.mjs` 守卫分组件数一致）⇒ 内建表里图像组仍是六件，第七件只在运行位（装了图像插件并经面板裁决后）。
 
 ---
 
