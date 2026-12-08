@@ -32,15 +32,33 @@
  *   resolvePeers() 返回 { ok:false, error } ⇒ 插件进入**降级模式**:
  *   裁剪/组装全部停用 + 台账记 peer-missing 事件 + 面板显示原因。
  *   降级是 fail-loud 的: 面板与台账都能看见"治理未生效", 不静默假装正常。
+ *
+ * ── 宿主 dsh-tools 的安装布局 ───────────────────────────────────────────
+ * 宿主侧参照实例要从「宿主 dsh-tools 所在位置」解析 dsh-scope 才算数(见上)。
+ * dsh-tools 不在 @deepseek-ai/dsh 主包的 dependencies 里, 发布包自身也不带
+ * node_modules ⇒ 它落在哪种目录形态由**安装器**决定, 同一台机器升级前后都可能变:
+ *   nested   <dsh>/node_modules/@deepseek-ai/dsh-tools   (整包嵌套)
+ *   hoisted  <dsh>/../@deepseek-ai/dsh-tools              (与 dsh 同级)
+ *              ↑ 即 <dsh>/../dsh-tools —— dsh-tools 与 dsh 同在 node_modules/@deepseek-ai/ 下
+ * 只认这两种, 逐个候选按序认; 其它形态(提升到更上层等)一律解析不到 ⇒ 降级
+ * (fail-closed)。不做「沿目录上溯随便找一份」——找错一份 dsh-tools 就等于把参照
+ * 实例换掉, 双实例校验会随之失真。
+ * 安全: **不凭目录名认定** —— 候选目录必须读得出 package.json 且 name 就是
+ * @deepseek-ai/dsh-tools 才算命中; 命中后带出 version 与布局名, 供启动自检日志
+ * 与 status() 对照(升级后看一眼即可判断宿主布局有没有变)。
  */
 
 import { createRequire } from "node:module";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /* 需要从宿主取的两个包(都是宿主自带, 不随第三方插件分发)。 */
 export const PEER_MODULES = ["@deepseek-ai/dsh-scope", "@deepseek-ai/dsh-typert-protocol"];
+/* 宿主 dsh-tools 的包名(实例同一性校验的参照来源)与认得的安装布局(按认的先后)。 */
+export const HOST_TOOLS_NAME = "@deepseek-ai/dsh-tools";
+export const HOST_TOOLS_LAYOUTS = ["nested", "hoisted"];
+const HOST_TOOLS_MISSING = `未找到宿主 dsh-tools(只认 ${HOST_TOOLS_LAYOUTS.join(" / ")} 两种布局, 且 package.json 的 name 必须为 ${HOST_TOOLS_NAME})`;
 
 /* 解析结果与失败原因, **按 installAnchor 键控**缓存。
  *
@@ -116,15 +134,20 @@ export function verifySameInstance(scope, hostScope) {
 	return { ok: true };
 }
 
+/** 把定位结果里可对外报的那几项摘出来(成功/失败返回体都带, 供日志与面板对照)。 */
+const hostToolsFields = (located) => ({ layout: located.layout, toolsVersion: located.version, toolsPkg: located.pkgPath });
+
 /**
  * 从一组锚点里解析 peer。
  * @param {Array<{label:string,path:string}>} anchors
  * @param {object|null} hostScope - 宿主侧参照实例。**省略时自动解析**
  *   (findHostScope) —— 否则不传就会因"无法验证实例同一性"而必然失败, 是个 footgun。
- * @returns {{ok:boolean, error?:string, anchor?:string, modules?:object}}
+ * @returns {{ok:boolean, error?:string, anchor?:string, modules?:object,
+ *   layout?:string, toolsVersion?:string, toolsPkg?:string}}
  */
 export function resolveFromAnchors(anchors, hostScope = null) {
-	const host = hostScope ?? findHostScope(anchors);
+	const located = findHostTools(anchors);
+	const host = hostScope ?? (located.ok ? loadHostScope(located) : null);
 	const tried = [];
 	for (const a of anchors) {
 		try {
@@ -137,12 +160,85 @@ export function resolveFromAnchors(anchors, hostScope = null) {
 			/* 实例同一性校验(与宿主参照比对, 见 verifySameInstance 顶部说明)。 */
 			const same = verifySameInstance(scope, host);
 			if (!same.ok) { tried.push(`${a.label}: ${same.reason}`); continue; }
-			return { ok: true, anchor: `${a.label} → ${a.path}`, modules: { scope, typert } };
+			return { ok: true, anchor: `${a.label} → ${a.path}`, modules: { scope, typert }, ...(located.ok ? hostToolsFields(located) : {}) };
 		} catch (e) {
 			tried.push(`${a.label}: ${String((e && e.message) || e).split("\n")[0]}`);
 		}
 	}
-	return { ok: false, error: `无法从宿主解析 peer 包(${PEER_MODULES.join(", ")})。尝试过: ${tried.join(" | ")}` };
+	return {
+		ok: false,
+		error: `无法从宿主解析 peer 包(${PEER_MODULES.join(", ")})。${located.ok ? "" : HOST_TOOLS_MISSING + "。"}尝试过: ${tried.join(" | ")}`,
+		...(located.ok ? hostToolsFields(located) : {}),
+	};
+}
+
+/** 锚点所在目录是不是宿主 dsh 本包: 读该目录 package.json 的 name 核实, 不凭目录名。 */
+function anchorDirIsDshPackage(anchorPath) {
+	try {
+		const pkg = JSON.parse(readFileSync(join(dirname(anchorPath), "package.json"), "utf8"));
+		return !!pkg && pkg.name === "@deepseek-ai/dsh";
+	} catch { return false; }
+}
+
+/** 某个锚点下的宿主 dsh-tools 候选目录(按认的先后): 嵌套 → 同级。
+ *
+ * 同级布局只在锚点所在目录确实是宿主 dsh 本包时才认: 插件自身位置 / 可执行文件
+ * 这类锚点的上一级里若恰好躺着一份 dsh-tools, 不能被当成宿主参照。 */
+export function hostToolsCandidates(anchorPath) {
+	const dshDir = dirname(anchorPath);
+	const out = [{ layout: HOST_TOOLS_LAYOUTS[0], dir: join(dshDir, "node_modules", "@deepseek-ai", "dsh-tools") }];
+	if (anchorDirIsDshPackage(anchorPath)) {
+		/* 同一个 node_modules/@deepseek-ai/ 下的兄弟: <dsh>/../dsh-tools */
+		const sibling = join(dshDir, "..", "dsh-tools");
+		if (sibling !== out[0].dir) out.push({ layout: HOST_TOOLS_LAYOUTS[1], dir: sibling });
+	}
+	return out;
+}
+
+/** 读候选目录的 package.json: name 必须就是宿主 dsh-tools; 版本只报不卡(缺 ⇒ 空串)。 */
+function readHostToolsDir(dir) {
+	try {
+		const pkgPath = join(dir, "package.json");
+		if (!existsSync(pkgPath)) return { hit: null, why: "无 package.json" };
+		const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+		if (!pkg || typeof pkg !== "object" || typeof pkg.name !== "string") return { hit: null, why: "package.json 无 name" };
+		if (pkg.name !== HOST_TOOLS_NAME) return { hit: null, why: `package.json 的 name 为 "${pkg.name}", 不是 ${HOST_TOOLS_NAME}` };
+		return { hit: { pkgPath, dir, version: typeof pkg.version === "string" ? pkg.version : "" }, why: "" };
+	} catch (e) {
+		return { hit: null, why: `package.json 读不出(${String((e && e.message) || e).split("\n")[0]})` };
+	}
+}
+
+/**
+ * 定位宿主 dsh-tools 并识别安装布局(嵌套 / 同级), 逐锚点、逐候选按序认。
+ * 不凭目录名认定: 候选目录的 package.json 的 name 必须就是 @deepseek-ai/dsh-tools。
+ * @param {Array<{label:string,path:string}>} anchors
+ * @returns {{ok:true, layout:string, version:string, dir:string, pkgPath:string, anchor:{label:string,path:string}}
+ *   | {ok:false, reason:string, detail:string[]}}
+ */
+export function findHostTools(anchors) {
+	const detail = [];
+	for (const a of anchors) {
+		try {
+			if (!existsSync(a.path)) { detail.push(`${a.label}: 锚点不存在`); continue; }
+			for (const c of hostToolsCandidates(a.path)) {
+				const r = readHostToolsDir(c.dir);
+				if (r.hit) return { ok: true, layout: c.layout, ...r.hit, anchor: { label: a.label, path: a.path } };
+				detail.push(`${a.label} / ${c.layout}(${c.dir}): ${r.why}`);
+			}
+		} catch (e) {
+			detail.push(`${a.label}: ${String((e && e.message) || e).split("\n")[0]}`);
+		}
+	}
+	return { ok: false, reason: HOST_TOOLS_MISSING, detail };
+}
+
+/** 从已定位的宿主 dsh-tools 的位置解析 dsh-scope(宿主侧参照实例); 解析不出 ⇒ null。 */
+function loadHostScope(located) {
+	try {
+		const hostScope = createRequire(located.pkgPath)(PEER_MODULES[0]);
+		return typeof hostScope?.createScope === "function" ? hostScope : null;
+	} catch { return null; }
 }
 
 /**
@@ -152,20 +248,8 @@ export function resolveFromAnchors(anchors, hostScope = null) {
  * @returns {object|null}
  */
 export function findHostScope(anchors) {
-	for (const a of anchors) {
-		try {
-			if (!existsSync(a.path)) continue;
-			/* 宿主 dsh-tools 的位置: <dsh>/node_modules/@deepseek-ai/dsh-tools/package.json
-			 * 其中 <dsh> = dirname(锚点) —— 锚点是 DSH 本体的 package.json(绝对路径)。 */
-			const dshDir = dirname(a.path);
-			const hostToolsPkg = join(dshDir, "node_modules", "@deepseek-ai", "dsh-tools", "package.json");
-			if (!existsSync(hostToolsPkg)) continue;
-			const hostReq = createRequire(hostToolsPkg);
-			const hostScope = hostReq(PEER_MODULES[0]);
-			if (typeof hostScope?.createScope === "function") return hostScope;
-		} catch { /* 试下一个锚点 */ }
-	}
-	return null;
+	const located = findHostTools(anchors);
+	return located.ok ? loadHostScope(located) : null;
 }
 
 /**

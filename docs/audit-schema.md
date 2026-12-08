@@ -166,18 +166,31 @@ v0.17.0 多模型复核后补充的事件（都是 fail-loud 用途，正常运�
 
 ### 8. 配置写入保护（面板保存与运行时硬保护）
 
-面板保存（`gateSvc.save` / `gateSvc.rule`）与主会话运行时硬保护经这一组事件留痕。agent 走修订脚本（`scripts/config-revise.mjs`）写入**不写本台账**，它写的是修订账本 `<profile 目录>/depth-tool-gate.revision-log.jsonl`（字段见 [config-revision-guide.md](./config-revision-guide.md) 第 12 节）；两级保护的语义与流程同见该规范第 3、6 节。
+面板保存（`gateSvc.save` / `gateSvc.rule`）与主会话运行时硬保护经这一组事件留痕。agent 走修订脚本（`scripts/config-revise.mjs` 的 `plan` / `apply` / `rollback`）写入**不写本台账**，它写的是修订账本 `<profile 目录>/depth-tool-gate.revision-log.jsonl`（字段见 [config-revision-guide.md](./config-revision-guide.md) 第 12 节）；脚本的 `rule`（作用域裁决）除写修订账本外，由宿主记一条 `lock-scoped-rule`。两级保护的语义与流程同见该规范第 3、6 节。
 
 | ev | 何时出现 | 关键字段 | 读法 |
 |---|---|---|---|
-| `config-saved` | 面板保存成功（`who:"panel"`），或裁决按钮追加成功（`who:"rule"`，另带 `target` `added[]`） | `who` `keys[]` `changed` `beforeHash` `afterHash` `backup` `protectedConfirmed` `protected[]` `normalized[]` `counts`；损坏态下面板保存整份重建时另带 `rebuiltFromCorrupt:true` | `severity:"info"`。`protected` = 本次修订使主会话**新致不可见**的官方核心件（软保护）；`protectedConfirmed` = 用户勾了确认为 `true`，无命中为 `null`；`normalized` = 保存时被规范化的键（如丢弃的显式空 `main_preset_allow[p]`）；`backup` = 写前自动备份文件名；`counts` = 各键前 → 后件数 |
-| `config-save-rejected` | 面板保存被拒，磁盘未改 | `reason` `who?` `err` `hash?`（当前 hash）`names[]?`（最多 20 个） | `severity:"warn"`。`reason`：`self-protected`（硬保护：`names` = 将从无 keep-only 清单的主会话丢失的 dtg 自注册工具）/ `protected-unconfirmed`（软保护：`names` = 将新致不可见的核心件，须 `confirmProtected:true`）/ `config-changed`（CAS：配置已被其它窗口或 agent 改过）/ `backup-failed` / `invalid` / `config-corrupt`（仅 `rule` 通道：损坏态下无草稿可重建） |
+| `config-saved` | 面板保存成功（`who:"panel"`），或裁决按钮追加成功（`who:"rule"`，另带 `target` `added[]`；作用域裁决改到配置时另带 `scope` `preset` `key` `decision`） | `who` `keys[]` `changed` `beforeHash` `afterHash` `backup` `protectedConfirmed` `protected[]` `normalized[]` `counts`；损坏态下面板保存整份重建时另带 `rebuiltFromCorrupt:true` | `severity:"info"`。`protected` = 本次修订使主会话**新致不可见**的官方核心件（软保护）；`protectedConfirmed` = 用户勾了确认为 `true`，无命中为 `null`；`normalized` = 保存时被规范化的键（如丢弃的显式空 `main_preset_allow[p]`）；`backup` = 写前自动备份文件名；`counts` = 各键前 → 后件数 |
+| `config-save-rejected` | 面板保存被拒，磁盘未改 | `reason` `who?` `err` `hash?`（当前 hash；返回体里叫 `currentHash`）`names[]?`（最多 20 个） | `severity:"warn"`。`reason`：`self-protected`（硬保护：`names` = 将从无 keep-only 清单的主会话丢失的 dtg 自注册工具）/ `protected-unconfirmed`（软保护：`names` = 将新致不可见的核心件，须 `confirmProtected:true`）/ `config-changed`（CAS：配置已被其它窗口或 agent 改过）/ `backup-failed` / `invalid` / `config-corrupt`（仅 `rule` 通道：损坏态下无草稿可重建）。作用域裁决通道另有：`ruling-unsupported`（该作用域对该件无动作，不写）/ `expanded-unconfirmed`（放行型未确认）/ `scope-not-pure`（落盘后复算，目标作用域之外的面变了，已回滚）/ `lock-write-failed` / `verify-failed` |
+| `lock-scoped-rule`（形态 A，`who:"rule"`） | 按作用域裁决通道落盘成功（面板「⚖ 按作用域裁决」或脚本 `rule`） | `who:"rule"` `names[]` `scope`（`main` / `child`）`preset` `decision`（`allow` / `deny`）`key`（落到的配置键；记录型为 `null`）`expandedConfirmed`（放行 ⇒ `true`，否则 `null`）`stateBefore` / `stateAfter`（恒为 `"pending"`：裁决不改闸门状态）`beforeHash` `afterHash` `placements[]`（`[{ name, key, scope, preset }]`）；**仅为真时才带**：`splitFirst: true` / `materializeFirst: true`；**仅当本次写了配置并留了备份才带**：`backup`（记录型裁决没有） | `severity:"info"`。一次裁决一条，与 lock 条目的 `rulings[]`（见下节）一一对应；台账里没有对应事件而 lock 里有凭据 ⇒ 凭据是手编的。`who` / `names` / `scope` / `preset` / `decision` / `key` / `beforeHash` / `afterHash` / `placements` / `backup` 有探针实跑断言；其余字段按源码转述，探针未逐字段断言 |
+| `lock-scoped-rule`（形态 B，`who:"panel"`） | 面板保存顺带留凭据：草稿把 pending 件新放进 allow 类键，用户确认后落盘 | `who:"panel"` `via:"save"` `names[]`（本次新放进 allow 类键的 pending 件名）`placements[]` `ruledPlacements[]`；没有 `scope` / `preset` / `decision` / `key` / hash | `severity:"info"`。仅当本次保存有 pending 落点或有凭据落点时才记；对应凭据的 `via` 为 `"save"`。按源码转述，探针未逐字段断言 |
 | `self-protected-strip` | 主会话闸门（`gateMain`）求 restrict 集合前，把 dtg 自注册工具（`PROTECTED_SELF`）从 deny 集合剔除 | `agentId` `depth`（0）`scope`（`"main:depth0"`）`names[]` | `severity:"info"`。该主会话无 keep-only 清单而配置点名的 deny 来源里有自身工具：运行时已剔除、未裁。来源可能是手改配置或回落读；按《配置修订规范》第 5 节第 7 步核对 |
 | `allow-fallback` | 主会话未配 `main_preset_allow[p]`，`resolveMainAllow` 回落读共用键 `preset_allow[p]` 当 keep-only 清单 | `agentId` `depth`（0）`scope:"main"` `preset` `count` | `preset_allow` 一键两义的主会话侧体现；见 `docs/preset-policy.md` §10.3 |
 
 ## lock 文件（姊妹数据源）
 
-`$DSH_HOME/profiles/<profile>/depth-tool-gate.lock.json` → `tools[name] = { state, firstSeen, ruledAt? }`。
+`$DSH_HOME/profiles/<profile>/depth-tool-gate.lock.json` → `tools[name] = { state, firstSeen, ruledAt?, rulings?[] }`。
+
+| `rulings[]` 字段 | 取值 | 含义 |
+|---|---|---|
+| `scope` | `main` / `child` | 层级 |
+| `preset` | preset id（非空） | 范围；全局范围的裁决不写 `rulings`（子代全局以 `state` 表达，主会话全局禁用走 `main_deny`） |
+| `decision` | `allow` / `deny` / `revoke` | `deny` 且 `key` 为 `null` = 记录型裁决（件在该作用域本就不可见，配置不变）；`deny` 且 `key` 有值 = 禁用落到了该键；`revoke` = 撤销同一 `(scope, preset, key)` 的 `allow` |
+| `key` | 落键路径或 `null` | 形如 `preset_extra_allow[sci-lite]` / `main_preset_allow[cordis-router]` / `null` |
+| `via` | `panel` / `script` / `save` / `split` | 经哪条通道写入（面板「⚖ 按作用域裁决」/ 脚本 `rule` / 面板保存确认 / 结构拆分） |
+| `at` | ISO 时间 | 写入时间 |
+
+`rulings` 是**裁决凭据**，不是策略：运行时执法只读配置。append-only；`(scope, preset, key)` 三元组相同的**最末一条**决定当前有效性。待裁决件出现在 allow 类键里时，有匹配凭据的放进算合法（`config-revise.mjs plan` 退出码 0、`preview_gate` 列 `lock.ruledPlacements`），无凭据算绕过（退出码 4）。形态非法（非数组、元素非对象）⇒ 读侧忽略并告警一次，不抛、不改写；没有 `rulings` 的旧 lock 零迁移可读。
 
 | state | 谁写的 | 含义 |
 |---|---|---|
@@ -187,8 +200,8 @@ v0.17.0 多模型复核后补充的事件（都是 fail-loud 用途，正常运�
 | **preset** | **v0.15 P0 起**：该名由**某个 preset 自行声明**（域 MCP 等） | **只记账，不进 deny 集** —— 来源感知：preset 层工具不该被全局闸门拦（那正是域工具被整批误杀的根因）。生产实测占 **280 件**（占比最大） |
 
 > 不存在 `denied` 态：裁决为"禁"是写进 `baseline_deny`（配置权威），lock 只把该名标 `seen`。
-> ⚠️ 但 `explain_gate` 的归因链**有** `lock denied` 一档（`host.v2.mjs` 的 `state === "denied"` 分支）
-> ⇒ 该态在**设计上被承认**，只是本版本不写入。
+> ⚠️ `explain_gate` 的归因链里留有一个 `lock denied` 档（`host.v2.mjs` 的 `state === "denied"` 分支），属历史残留
+> ⇒ 任何裁决通道都不写该态，台账与 lock 里不会出现它。
 > 失效条目**永不清理**（保留可见性，重装来源后自动复效）。
 
 ## 频率数据

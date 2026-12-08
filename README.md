@@ -26,7 +26,7 @@ A DSH subagent inherits the main session's entire tool catalog and the full glob
 >
 > **After a fresh install the plugin governs the main session and subagents alike** — main-session governance is **on** by default (the default config written on first launch carries no `main_gate` key). To stop governing the main session, open the plugin panel, set **主会话治理总开关** to **关** and save. **Upgrading from an earlier version changes nothing**: the plugin never rewrites an existing config, so a config that already carries `main_gate: false` keeps it, and a config without the key behaves as before (main session governed).
 
-**Current version v0.19.2** · 中文说明见 [README.zh.md](README.zh.md) · 中文文档 `docs/*.md`
+**Current version v0.20.0** · 中文说明见 [README.zh.md](README.zh.md) · 中文文档 `docs/*.md`
 
 ---
 
@@ -53,8 +53,8 @@ A DSH subagent inherits the main session's entire tool catalog and the full glob
 
 Everything happens on `agent/created` — the moment the host finishes creating an agent, before it starts working:
 
-1. **Compute** the effective deny set for that agent from the six policy lists below.
-2. **Branch** on depth — a main session (depth 0) and a subagent (depth > 0) read different lists: the main session reads `main_deny` / `main_preset_*`, a subagent reads `baseline_deny` ∪ `pending` with `preset_allow` acting as an exemption set.
+1. **Compute** the effective deny set for that agent from the seven policy lists below.
+2. **Branch** on depth — a main session (depth 0) and a subagent (depth > 0) read different lists: the main session reads `main_deny` / `main_preset_*`, a subagent reads `baseline_deny` ∪ `pending` with `preset_allow` / `preset_extra_allow` acting as exemption sets.
 3. **Apply** the result through the host's `tools.restrict()` API, and inject the per-role brief and the prompt masking.
 4. **Log** the decision to the append-only ledger, whether or not anything was cut.
 
@@ -66,22 +66,23 @@ Everything happens on `agent/created` — the moment the host finishes creating 
 
 On `agent/created`, the plugin computes the effective deny list for that agent and applies it through the host's `tools.restrict()` API.
 
-Six lists, each with its own scope. The subtle one is `preset_allow`, because its effect depends on **which side** it is read from:
+Seven lists, each with its own scope. The subtle one is `preset_allow`, because its effect depends on **which side** it is read from:
 
 | List | Applies to | Meaning |
 |---|---|---|
 | `baseline_deny` | all subagents (depth > 0) | the floor — tools no worker should have |
-| `preset_extra_deny[preset]` | one role | additional denies for that role |
-| `preset_allow[preset]` | one role | for a **subagent**: an **exemption list** — these names are removed from the deny floor, everything else still gets denied |
+| `preset_extra_deny[preset]` | one role | additional denies for that role (also the fallback source of that preset's main-session role denies when `main_preset_extra_deny[preset]` is not set) |
+| `preset_allow[preset]` | one role | for a **subagent**: an **exemption list** — these names are removed from the deny floor, everything else still gets denied. When `main_preset_allow[preset]` is not set, the **main session** falls back to reading this same key as keep-only (see below) |
+| `preset_extra_allow[preset]` | one role | **subagent-only exemption list**: same effect as `preset_allow[preset]` on the subagent side, never read on the main-session path — use it to exempt a role's subagents without touching that preset's main session |
 | `main_deny` | the main session (depth 0) | tools you don't want in your own session either |
 | `main_preset_extra_deny[preset]` | a main session opened with that preset | role-specific denies layered on top of `main_deny` |
 | `main_preset_allow[preset]` | a main session opened with that preset | **keep-only** for that main session: only the listed tools stay visible |
 
-Order of application for a **subagent**: `baseline_deny` ∪ `pending` → minus `preset_allow[preset]` → plus `preset_extra_deny[preset]`.
+Order of application for a **subagent**: `baseline_deny` ∪ `pending` → minus (`preset_allow[preset]` ∪ `preset_extra_allow[preset]`) → plus `preset_extra_deny[preset]`.
 
 > ★ **There is no "mounts `role-briefs` ⇒ keep-only" rule.** An earlier version (v0.7.1) did apply `preset_allow[brief]` as a keep-only list from the brief module, but it was **removed in v0.14.5**: it wrote its restriction on the preset *generation* layer (shared by every session under that preset) and read the tool set through a scope-less view, so the router's visible surface collapsed to 6 tools and its main dispatch channel never showed up. The plugin now only injects prompt briefs; **all trimming authority lives in the host side**. A subagent that needs a keep-only surface gets one through `dispatch_composed`, not through a preset list.
 
-For a **main session**: if an allow-list applies it becomes keep-only (and `main_deny` is not layered on); otherwise `main_deny` ∪ `main_preset_extra_deny[preset]` is denied. Note that `main_preset_allow` falls back to the shared `preset_allow[preset]` key when the former is not set — and the shared key is keep-only on the main-session path too. The plugin logs a warning when that fallback happens, so you can spot it in the host log.
+For a **main session**: if an allow-list applies it becomes keep-only (and `main_deny` is not layered on); otherwise `main_deny` ∪ `main_preset_extra_deny[preset]` is denied. Note that `main_preset_allow` falls back to the shared `preset_allow[preset]` key when the former is not set — and the shared key is keep-only on the main-session path too. The plugin logs a warning when that fallback happens, so you can spot it in the host log. To exempt only a role's subagents, use `preset_extra_allow[preset]`: it never takes part in that fallback, so the main session is untouched.
 
 A `PROTECTED_MAIN` set (18 core tools: file access, planning, the user-interaction tools…) **can be trimmed, but a save explains and asks for confirmation**: when a revision newly makes one of them invisible to a main session (on the keep-only path `main_preset_allow` just the same), the save lists what will be lost per tool and writes only after confirmation (suggestion, not a hard constraint: open a separate preset to disable official core tools). Once saved the list is executed faithfully with a warning about the consequence (a crippled session), and the audit trail records it as `blockedProtected`. Tool-surface governance executes the user's choice faithfully and reports the outcome; it does not make "slip protection" decisions on the user's behalf (the user explicitly requires that every tool stay disable-able per preset).
 
@@ -100,6 +101,8 @@ forced   →  registered by a preset, so restrict() cannot reach it — shown gr
 ```
 
 Stale entries are **never cleaned up**: if a plugin you disabled comes back, the gate remembers and it takes effect again.
+
+**Ruling by scope.** A pending tool can be allowed or denied for exactly one *layer × scope* cell — main session or subagent × global or one preset. You pick the cell; the plugin decides which list key receives it (a main session with a keep-only preset writes `main_preset_allow[preset]`, splitting that preset first if it is still on the fallback; a subagent × preset allow always writes `preset_extra_allow[preset]`). The ruling lands in the config lists — still the single source of truth — and the lock entry only gains a receipt (`rulings`). Apart from the chosen cell, every role's surface stays item-for-item identical (recomputed before writing; anything else is rejected). Channels: the panel's「⚖ 按作用域裁决」control, or `scripts/config-revise.mjs rule` (`--tool`, `--action allow|deny`, `--scope main|child`, `--preset`, plus `--auth` and `--session`). Details: [docs/config-revision-guide.md](docs/config-revision-guide.md) §6.
 
 ### 3. Preset access control
 
@@ -156,16 +159,16 @@ Settings → **子代理工具面** (the plugin's panel; its tab names are Chine
 
 | Tab | What it does |
 |---|---|
-| 🏠 插件总览 / Plugin overview | **Read-only**: a static table of capability surface → which key / file to change → which spec governs it → when it takes effect (the same wording as this section); the「复制修订委托提示词」button at the top copies a self-contained revision-delegation prompt to the clipboard (paste it into a new session; the procedure is in [docs/config-revision-guide.md](docs/config-revision-guide.md)) |
+| 🏠 插件总览 / Plugin overview | **Read-only**: a static table of capability surface → which key / file to change → which spec governs it → when it takes effect (the same wording as this section); the「复制修订委托提示词」button at the top copies a self-contained revision-delegation prompt to the clipboard (paste it into a new session; the procedure is in [docs/config-revision-guide.md](docs/config-revision-guide.md); the template's flow has `plan --draft-out` write the draft to a file and `preview_gate` read it back through `draftPath`) |
 | 📋 全局工具面 / Global tool surface | Three top-level zones: **disabled list (subagent deny)** / **disabled list (main-session deny)** / **🟢 runtime tool surface (common tools + not-yet-ruled-on)** — since v0.16.11 the last two are merged into ONE resident zone (common-tools subsection with per-tool purpose + both checkboxes on top; not-yet-ruled-on subsection with source filter, per-tool explainer, batch prompt below). Un-denying a tool lands it back in this always-visible zone; checking it moves it to the disabled list above — every tool's in/out is traceable, nothing vanishes. Each disabled layer owns its own zone (fallback group collects only that layer's entries ⇒ no double render); a summary line breaks the overlap into "denied in both N / subagent only N / main-session only N". Also holds the bulk `main_deny` editor |
 | 🧭 主会话与访问 / Main session & access | Which presets may be dispatched at all; plus per-role denies for main sessions. Both are top-level collapsible zones, each with its **effective-logic explainer**. Since v0.16.11 the per-role zone also has a **per-tool checkbox editor for `main_preset_allow`** (keep-only positive list: check = keep the tool; enable seeds from the current effective face (or restores your last selection); disable remembers your choice then deletes the key back to fallback; a clear-to-empty option lets you check only the few tools you want; warns that unchecked tools are all trimmed incl. core, and an empty list `[]` trims everything). The raw-JSON editor remains as an advanced fallback. v0.16.11 also fixed the `splitAllow` client wiring (the split button used to throw "unknown op") |
-| 👥 子代理按角色 / Subagents by role | The final deny surface per role, and the raw list editors |
+| 👥 子代理按角色 / Subagents by role | The final deny surface per role, and the raw list editors. A「⚠跨层」badge marks edits that also change the same-named main session — to exempt only the role's subagents, write `preset_extra_allow[preset]` (pending tools go through「⚖ 按作用域裁决」, which lands in that same key) |
 | 🧪 能力标签 / Capability tags | The tag → allow-list table used by `dispatch_composed`. The **default tag table ships with the plugin** (so anyone who installs it has the tags, no manual setup); the decision-surface catalogue is **generated automatically and written to disk** (re-generated on refresh ⇒ hot), and it is injected only into decision-surface roles |
 | 📝 工具说明 / Tool annotations | The per-tool purpose ledger: how many annotations are on file, how many pass the quality gate, and the queue of tools still needing one — editable in place |
 | 📊 调用频率 / Call frequency | Per-tool and per-preset call counts, plus the most recent 40 sessions (per-session breakdown; older sessions drop out of the list) |
 | 📜 裁剪台账 / Audit ledger | One row per agent creation, plus red rows for governance events (lock corruption, config corruption, gate errors, missing briefs) |
-| 🚦 闸门与发现 / Gate & discovery | Pending rulings (four actions per tool), and a per-item reason for every stale list entry |
-| 🔍 生效面预览 / Effective-face preview | Read-only observation (no checkboxes): pick a preset and see, after all governance logic on the saved config, each tool's final state √ visible / × trimmed, in two columns — main session (hand-opened depth0 with that preset) and child session (dispatched subagent). Hover √/× for the reason. Backed by host `previewFace`, a pure read-only simulation reusing the enforcement functions |
+| 🚦 闸门与发现 / Gate & discovery | Pending rulings (four actions per tool), a per-item reason for every stale list entry, and a「⚖ 按作用域裁决」section that allows / denies a pending tool for one layer × scope (allows ask for confirmation; the config list is written and the lock entry gains a receipt; ruled tools show a「⚖ 已裁决」badge) |
+| 🔍 生效面预览 / Effective-face preview | Read-only observation (no checkboxes): pick a preset and see, after all governance logic on the saved config, each tool's final state √ visible / × trimmed, in two columns — main session (hand-opened depth0 with that preset) and child session (dispatched subagent). Hover √/× for the reason. The header shows "visible N / registered M", and tools allowed through a scoped ruling carry a「⚖ 已裁决」badge. Backed by host `previewFace`, a pure read-only simulation reusing the enforcement functions |
 | ✏️ 文案覆盖 / Tool text overrides | **Read-only** (no inputs, no buttons): lists the tools whose description text is overridden via config key `tool_text_override` — which fields are overridden, the replaced text's original → new UTF-8 byte counts, and the whole tool schema's before → after bytes; each row expands to the original / overridden text and its `_note`. The header shows the assembly-wrap state, how many assemblies went through the wrapper (and how many actually rewrote text), and how many live agents carry an override table; config problems are listed as warnings. Only the description text sent to the model is replaced — never structural fields — and it applies only to agents created afterwards. Edits are made by the agent following `docs/tool-text-override.md` |
 
 ### 8. Read-only diagnosis (`explain_gate`)
@@ -277,7 +280,7 @@ npm i dsh-depth-tool-gate
 ```jsonc
 {
   "dependencies": {
-    "dsh-depth-tool-gate": "^0.19.2"
+    "dsh-depth-tool-gate": "^0.20.0"
   },
   "dsh": {
     "profile": {
@@ -350,6 +353,7 @@ The file itself must be **strict JSON** (no comments, no `…` placeholders). Th
   "autoDenyNew": true,                // block tool names that appear later, until ruled on
   "baseline_deny": ["tool_name", "section:computer-use:dsh-cua"],  // the floor for all subagents; a section:/context: prefix cuts a prompt section / context (see §11)
   "preset_allow": { "my-role": ["tool_name"] },        // exemption from the floor, per role
+  "preset_extra_allow": { "my-role": ["tool_name"] },  // subagent-only exemption, per role; never read on the main-session path
   "preset_extra_deny": { "my-role": ["tool_name"] },  // extra denies, per role
   "main_deny": ["tool_name", "cua_run_code"],          // the main session only; an own-layer tool is written as its bare name (definition hidden + calls denied)
   "main_preset_allow": { "my-preset": ["tool_name"] },        // keep-only, main session
@@ -363,7 +367,7 @@ The file itself must be **strict JSON** (no comments, no `…` placeholders). Th
 }
 ```
 
-**How to change it**: the config file is the **single editable source of truth** for the policy you want. Revisions follow **[the config revision guide](docs/config-revision-guide.md)** — the user's explicit in-turn authorisation → the agent simulates the change first with the read-only `preview_gate` tool (per-role visible-surface diff, protection hits, risk tier) → `scripts/config-revise.mjs plan` / `apply` writes it (only the named keys, automatic backup, revision ledger, protection checks). Panel saves are for observation and temporary adjustments, and they **leave a trail**: preview then confirm, concurrency detection (a save is rejected with `config-changed` when another window or agent modified the file meanwhile), an automatic backup before writing, and a `config-saved` audit event. Two protection levels: the plugin's own tools (`explain_gate` / `describe_tools` / `dispatch_composed` / `list_agent_presets` / `preview_gate`) cannot be cut from a main session that has no keep-only list (save refused + stripped at runtime); the official core tools (`PROTECTED_MAIN`, 18 tools) can be cut, but a revision that newly makes them invisible needs a per-tool confirmation (suggestion, not a hard constraint: open a separate preset to disable them).
+**How to change it**: the config file is the **single editable source of truth** for the policy you want. Revisions follow **[the config revision guide](docs/config-revision-guide.md)** — the user's explicit in-turn authorisation → the agent simulates the change first with the read-only `preview_gate` tool (per-role visible-surface diff, protection hits, risk tier) → `scripts/config-revise.mjs plan` / `apply` writes it (only the named keys, automatic backup, revision ledger, protection checks; `plan --draft-out <file>` writes the simulated draft to disk so `preview_gate` can read it through `draftPath`). Allowing or denying a pending new tool for one layer × scope goes through the scoped-ruling channel (the panel's「⚖ 按作用域裁决」or `config-revise.mjs rule`), never through a hand-written allow-list entry. Panel saves are for observation and temporary adjustments, and they **leave a trail**: preview then confirm, concurrency detection (a save is rejected with `config-changed` when another window or agent modified the file meanwhile), an automatic backup before writing, and a `config-saved` audit event. Two protection levels: the plugin's own tools (`explain_gate` / `describe_tools` / `dispatch_composed` / `list_agent_presets` / `preview_gate`) cannot be cut from a main session that has no keep-only list (save refused + stripped at runtime); the official core tools (`PROTECTED_MAIN`, 18 tools) can be cut, but a revision that newly makes them invisible needs a per-tool confirmation (suggestion, not a hard constraint: open a separate preset to disable them).
 
 Key notes:
 
@@ -395,7 +399,7 @@ Companion files, all under `$DSH_HOME`:
 | Path | Role |
 |---|---|
 | `profiles/<profile>/depth-tool-gate.config.json` | policy (above) |
-| `profiles/<profile>/depth-tool-gate.lock.json` | the new-tool gate state — maintained by the plugin, do not hand-edit |
+| `profiles/<profile>/depth-tool-gate.lock.json` | the new-tool gate state — maintained by the plugin, do not hand-edit; entries carry `rulings` receipts written by the scoped-ruling channel |
 | `profiles/<profile>/depth-tool-gate.revision-log.jsonl` | revision ledger — appended by `scripts/config-revise.mjs`; one line = one agent revision or rollback (authorisation quote, before/after hashes, backup path) |
 | `profiles/<profile>/._backup/depth-tool-gate/` | automatic pre-write backups — shared by panel saves and the revision script; file names `<yyyyMMdd-HHmmss>-<hash8>.config.json` |
 | `profiles/<profile>/depth-tool-gate.usage.json` | call-frequency snapshot |
@@ -438,7 +442,7 @@ The briefs live **inside the installed package**, next to `role-briefs.mjs` — 
 | [Panel guide](docs/panel-guide.md) | every tab, field by field |
 | [Agent FAQ](docs/agent-faq.md) | how the mechanism works, from an agent's point of view |
 | [Adjustment guide](docs/adjustment-guide.md) | **how to adjust** — intent→channel decision tree, semantics traps, effect timing, safe workflow |
-| [Config revision guide](docs/config-revision-guide.md) | **how to change the config** — the two protection levels (own tools hard-protected / official core tools soft-protected), the key reference, the agent's revision procedure (`preview_gate` simulation → `config-revise.mjs` write → verify → rollback), the panel-save audit trail, independent review |
+| [Config revision guide](docs/config-revision-guide.md) | **how to change the config** — the two protection levels (own tools hard-protected / official core tools soft-protected), the key reference, the agent's revision procedure (`preview_gate` simulation → `config-revise.mjs` write → verify → rollback), scoped rulings for new tools (`config-revise.mjs rule`), the panel-save audit trail, independent review |
 | [Release state machine](docs/release-state-machine.md) | **which layer did I change, when does it take effect, how do I verify** — client vs host vs config, the capability-bit badge, the release chain |
 | [Context adjudication guide](docs/context-adjudication-guide.md) | **after the panel copies an adjudication prompt** — how to verify, the four questions, give a `VERDICT`, write it back and verify: the seven-step loop |
 | [Compatibility matrix](docs/compatibility.md) | **which DSH versions** — engines.dsh gate semantics, tested-version matrix, upgrade discipline & exemption |

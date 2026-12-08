@@ -9,7 +9,7 @@
 
 1. **配置热读、只对之后创建/恢复的 agent 生效**（`readConfig` 每次现读磁盘、无缓存）。运行中会话不追溯 ⇒ 改完**别声称「现有会话立即生效」**（时点详见 §4）。
 2. **keep-only 正面清单 = 名单即全部**：未列件全裁（含核心能力），且 `main_deny` **不叠加**。治理忠实执行 + 告知后果，不替用户做「手滑保护」。写入侧是**两级保护**（《配置修订规范》第 3 节）：① **硬保护** —— dtg 自注册工具（`explain_gate` / `describe_tools` / `dispatch_composed` / `list_agent_presets` / `preview_gate`）对**无 keep-only 清单的主会话**不可裁：保存拒存（reason `self-protected`，脚本退出码 3）+ 运行时剔除（台账 `self-protected-strip`）；子代与名单制（keep-only）会话不受此限。② **软保护** —— `PROTECTED_MAIN` 18 件可裁，但修订使它们对主会话**新致不可见**时须逐件确认（面板 `confirmProtected` / 脚本 `--confirm-protected`；修订前就不可见的只告知）；建议另开 preset 来禁用官方核心工具（提示而非硬约束，确认后仍可在原主会话禁用）。运行时执法不变：名单里的核心件照裁（用户裁定：所有工具都应能在 preset 中禁用，全禁只剩 chatbot 也可以）。
-3. **改运行位配置走《配置修订规范》第 5 节的受控流程**：用户当轮明示授权 → `preview_gate` 写前仿真 → `node scripts/config-revise.mjs plan` / `apply` 写入（只改点名的键 + CAS + 自动备份到 `._backup/depth-tool-gate/` + 修订账本 + 保护检查）；禁手敲大块、禁 sed/echo 绕行。面板保存同样留痕（先预览再确认 + 备份 + 台账 `config-saved`）。运行位 = `~/.dsh/profiles/web/depth-tool-gate.config.json`（不在 git 仓；首次启动时插件把仓内 `config.default.json` 补上 `main_gate: false` 落盘为该文件，之后绝不覆盖）。
+3. **改运行位配置走《配置修订规范》第 5 节的受控流程**：用户当轮明示授权 → `preview_gate` 写前仿真 → `node scripts/config-revise.mjs plan` / `apply` 写入（只改点名的键 + CAS + 自动备份到 `._backup/depth-tool-gate/` + 修订账本 + 保护检查）；禁手敲大块、禁 sed/echo 绕行。面板保存同样留痕（先预览再确认 + 备份 + 台账 `config-saved`）。运行位 = `~/.dsh/profiles/web/depth-tool-gate.config.json`（不在 git 仓；配置文件不存在时，首次启动把包内 `config.default.json` 落盘为该文件 —— 落盘不带 `main_gate` 键 = 新装默认治理主会话，之后绝不覆盖）。
 
 ## 1. 选型决策树（意图 → 通道）
 
@@ -20,21 +20,24 @@
 | 主会话某 preset 额外禁几件 | `main_preset_extra_deny[preset]` | deny 叠加（该 preset 无 keep-only 时） | depth0 |
 | 子代全局底线禁 | `baseline_deny` | deny | depth>0 |
 | 子代某角色保住域工具（豁免底线） | `preset_allow[preset]` | **豁免**（子代侧） | depth>0 |
-| 子代某角色额外禁 | `preset_extra_deny[preset]` | deny 叠加 | depth>0 |
+| 子代某角色额外禁 | `preset_extra_deny[preset]` | deny 叠加（未配 `main_preset_extra_deny[preset]` 时兼作主会话角色加裁的回落来源） | depth>0 |
+| 只给某 preset 的子代豁免、不动它的主会话 | `preset_extra_allow[preset]` | **豁免**（子代专属，永不参与主会话回落） | depth>0 |
 | 某 preset 不许被派单为子代 | `preset_deny[]` | 最小回报面 + roster 隐藏 | 派单链 |
 | 某 preset 专属三通道 | `preset_rules[preset]{deny,exempt,allow}` | deny 最强无豁免；allow=严格 keep-only；exempt("auto") 仅子代 | 双层 |
 | 临时最小面派单（不改 preset） | `dispatch_composed` 的 `capabilities` | keep-only 组装面 | 子代 |
 | 新工具默认拦截子代 | `autoDenyNew` + lock | pending 闸 | depth>0 |
+| 放行 / 禁用某件待裁决新工具，只给「某一层 × 全局或某个 preset」 | 面板「⚖ 按作用域裁决」或 `scripts/config-revise.mjs rule` | 作用域裁决：落键按该 preset 的制式定（配置承载），lock 条目只留凭据 | 按 scope |
 | 只换工具说明 / 参数说明文本（不改可见性） | `tool_text_override` | 文案覆盖（按工具名合并；字段规则见 tool-text-override.md） | 主会话 + 子代（新 agent） |
 
 ## 2. 四个语义通道（最容易混，别合并）
 
 - **keep-only**（主会话 `main_preset_allow` / `preset_rules.allow` / 组装面）：`restrict({allow})`，名单即全部，`main_deny` 不叠加。
-- **豁免**（子代 `preset_allow`）：从 `baseline ∪ pending` 里**豁免**这些名，其余照常裁。⚠ 与主会话侧**同名键语义相反**。
+- **豁免**（子代 `preset_allow` / `preset_extra_allow`）：从 `baseline ∪ pending` 里**豁免**这些名，其余照常裁。⚠ `preset_allow` 与主会话侧**同名键语义相反**；`preset_extra_allow` 只给子代，主会话取值链不读它。
 - **deny 叠加**（`main_deny` / `*_extra_deny` / `baseline_deny` / `preset_rules.deny`）：`restrict({deny})`，多层求并。
 - **访问控制**（`preset_deny`）：不是裁工具名单，是禁该 preset 作**派单目标**（fail-closed 最小面，绝不保留完整面）+ `list_agent_presets` roster 隐藏；**不影响人开主会话选它**。
 
-⚠ **`preset_allow` 双语义回落**：主会话未配 `main_preset_allow[p]` 时回落共用 `preset_allow[p]`，且回落键在主会话侧按 **keep-only** 生效（台账 `allow-fallback`、面板可见）。消除双语义 → 面板「拆分」把它复制成 `main_preset_allow[p]`。
+⚠ **`preset_allow` 双语义回落**：主会话未配 `main_preset_allow[p]` 时回落共用 `preset_allow[p]`，且回落键在主会话侧按 **keep-only** 生效（台账 `allow-fallback`、面板可见）。消除双语义 → 面板「拆分」把它复制成 `main_preset_allow[p]`；**只想给子代加豁免 ⇒ 写 `preset_extra_allow[p]`**（子代专属豁免，不落回主会话）。
+⚠ **`preset_extra_deny` 同样一键两义**：未配 `main_preset_extra_deny[p]` 时回落成主会话的角色加裁 —— 要只禁子代、不动主会话，两键都配。
 ⚠ **子代侧没有 keep-only**（`preset_allow` 恒为豁免集，`gateAgent` 无任何 `restrict({allow})`）。子代要 keep-only 走 `dispatch_composed`，不走 preset 名单。
 
 ## 3. 取值与边界（源码事实）
@@ -57,9 +60,9 @@
 流程、命令与退出码表的权威出处是 [config-revision-guide.md](./config-revision-guide.md)（《配置修订规范》）第 5 节；这里只列骨架。写入只走 `scripts/config-revise.mjs`（它自己做 CAS、备份、保护检查与记账），不自写脚本、不手工备份：
 
 1. **授权**：用户当轮明示，绑定具体键 + 预期效果；原话留给 `apply --auth`。
-2. **读现状 + 仿真**：读配置与 `explain_gate` → 调 `preview_gate`（`draft` 浅合并）看各角色 `removed` / `added`、保护命中与档位；档位 `high`（写 / 验证 / 回滚链可见性下降，或自身面扩张）须 fresh subagent 独立审查。
+2. **读现状 + 仿真**：读配置与 `explain_gate` → 写候选 → `plan --draft-out <草稿.json>` 把草稿落盘 → 调 `preview_gate`（`draftPath` 指向该草稿，核 `draftSource.sha` = `plan` 的 `draftHash`；或内联 `draft`，浅合并）看各角色 `removed` / `added`、保护命中与档位；档位 `high`（写 / 验证 / 回滚链可见性下降，或任一角色有效面新增可见）须 fresh subagent 独立审查。
 3. **写候选**：只含授权的顶层键；`{ preset: […] }` 型键按 preset 子键合并（`null` = 删子键），`tool_text_override` 按工具名合并，数组键 / `capabilities` / 标量键整体替换。
-4. **`plan` → `apply`**：`plan --config <路径> --patch <候选> --preset <p>` 只读预演并打印当前 hash → `apply --config <路径> --patch <候选> --auth "<授权原话>" --session <id> --expect-hash <hash>`（缺 `--expect-hash` 即退出码 5，不写）。新致核心件不可见须加 `--confirm-protected`，显式空 keep-only 清单须加 `--confirm-empty-keep-only`；候选含 `enabled` 或白名单外的键 ⇒ 退出码 6。
+4. **`plan` → `apply`**：`plan --config <路径> --patch <候选> --preset <p> [--draft-out <草稿.json>]` 只读预演并打印当前 hash → `apply --config <路径> --patch <候选> --auth "<授权原话>" --session <id> --expect-hash <hash>`（缺 `--expect-hash` 即退出码 5，不写）。新致核心件不可见须加 `--confirm-protected`，显式空 keep-only 清单须加 `--confirm-empty-keep-only`；候选含 `enabled` 或白名单外的键 ⇒ 退出码 6。把待裁决的 pending 件直接写进 allow 类键 ⇒ 退出码 4 —— 这类放行 / 禁用改走作用域裁决：面板「⚖ 按作用域裁决」，或 `rule --tool <名> --action allow|deny --scope main|child --preset <id> --config <路径> --auth "<授权原话>" --session <id>`（放行型加 `--confirm-expanded`；先 `--dry-run` 看落键与是否拆分 / 物化）。
 5. **验证生效**：新建会话 / 子代理调 `explain_gate`，或查 `audit.jsonl` 该会话的「主会话裁剪」/「子代理诞生裁剪」行（mode / allowed / visibleAfter）；`verify --config <路径>` 核对账本。要回滚：`rollback --config <路径> --entry <账本 id>`（键级前滚，同样备份 + 记账）。
 6. **纯 config 改动不需重启**（新会话即生效）；**host 代码改动**才需重启 + 沙箱七步（见 `internal/docs/DEV-SOP.md` / 全局 AGENTS.md「DSH 本体修改·沙箱强制」）。
 
@@ -69,6 +72,7 @@
 - `audit.jsonl`（`~/.dsh/logs/depth-tool-gate/`）：gate 事件 mode / denied / allowed / missing / visibleAfter / `preset-regate` / `allow-fallback` / `preset-denied`。
 - `scripts/canary-v015.mjs`：生产健康（C6 版本 / C3 无 DEGRADED / C4-C5 金基线对账）。⚠ **改 config ⇒ 指纹变 ⇒ C4/C5 跳过不判回归**（预期，非红）；要恢复逐组对账重采基线 `scripts/probe-golden-baseline.mjs --since <ISO>`。
 - 面板「生效面预览」Tab（v0.16.12）：切 preset 看主/子最终面 √/×（host `previewFace` 只读仿真，复用执法函数）。
+- **件数口径**：`preview_gate` 报「可见 N / 在册 M」（宿主在册口径），`plan` 报「未被名单裁掉 N」（名单宇宙口径），两者不可直接比较；对账比的是 `added` / `removed` 的名字（「新增可见 / 将不可见」）。
 
 ## 7. 常见误操作与教训
 
@@ -80,6 +84,6 @@
 
 ## 权威数据源
 
-- 配置 `~/.dsh/profiles/web/depth-tool-gate.config.json`（热读）；lock `depth-tool-gate.lock.json`（四态 pending/seen/forced/preset）；台账 `~/.dsh/logs/depth-tool-gate/audit.jsonl`。
+- 配置 `~/.dsh/profiles/web/depth-tool-gate.config.json`（热读）；lock `depth-tool-gate.lock.json`（四态 pending/seen/forced/preset；条目带 `rulings[]` 裁决凭据，字段见 audit-schema.md）；台账 `~/.dsh/logs/depth-tool-gate/audit.jsonl`。
 - 源码 `host.v2.mjs`：`gateMain` / `resolveMainAllow` / `resolvePresetRules` / `gateAgent` / `gateComposed` / `readConfig` / `agent-preset/selected` 监听。
 - 发布链 `internal/docs/release-guide.md`；开发 SOP `internal/docs/DEV-SOP.md`。

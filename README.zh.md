@@ -26,7 +26,7 @@ DSH 的子代理默认继承主会话的**全部工具**与**全部全局引导*
 >
 > **新装用户注意：首次启动后，插件默认同时治理主会话与子代理** —— 主会话治理默认开启（首启落盘的默认配置不带 `main_gate` 键）。不想治理主会话时，在插件面板把 **主会话治理总开关** 选 **关** 并保存。**老用户升级零变化**：插件不改写已存在的配置，已有配置里的 `main_gate: false` 原样保留；配置里没有 `main_gate` 键时沿用旧行为（主会话照旧受治理）。
 
-**当前版本 v0.19.2** · English see [README.md](README.md) · 中文文档 `docs/*.md`
+**当前版本 v0.20.0** · English see [README.md](README.md) · 中文文档 `docs/*.md`
 
 ---
 
@@ -55,8 +55,8 @@ DSH 的子代理默认继承主会话的**全部工具**与**全部全局引导*
 
 全部动作都发生在 `agent/created` —— 宿主刚把 agent 创建完、还没开始干活的那一刻：
 
-1. **计算**：按下面六张名单算出这个 agent 的有效禁用集合；
-2. **分支**：按**深度**分支 —— 主会话（depth 0）与子代理（depth > 0）读不同的名单：主会话读 `main_deny` / `main_preset_*`，子代理读 `baseline_deny` ∪ `pending`，且 `preset_allow` 在子代理侧作**豁免集**；
+1. **计算**：按下面七张名单算出这个 agent 的有效禁用集合；
+2. **分支**：按**深度**分支 —— 主会话（depth 0）与子代理（depth > 0）读不同的名单：主会话读 `main_deny` / `main_preset_*`，子代理读 `baseline_deny` ∪ `pending`，且 `preset_allow` / `preset_extra_allow` 在子代理侧作**豁免集**；
 3. **执行**：用宿主的 `tools.restrict()` 施加结果，同时注入岗位引导与提示段遮蔽；
 4. **记账**：把这次决策写进台账 —— 裁没裁都写。
 
@@ -68,18 +68,19 @@ DSH 的子代理默认继承主会话的**全部工具**与**全部全局引导*
 
 `agent/created` 时按名单算出禁用集合，用宿主 `tools.restrict()` 强制裁剪。
 
-六张名单各有作用域。最微妙的是 `preset_allow` —— 它的效果**取决于从哪一侧读**：
+七张名单各有作用域。最微妙的是 `preset_allow` —— 它的效果**取决于从哪一侧读**：
 
 | 名单 | 作用域 | 含义 |
 |---|---|---|
 | `baseline_deny` | 所有子代理（depth > 0） | 地板 —— 任何干活代理都不该有的工具 |
-| `preset_extra_deny[preset]` | 某个岗位 | 该岗位额外禁用的 |
-| `preset_allow[preset]` | 某个岗位 | 对**子代理**：**豁免集** —— 这些名字从地板里减掉，其余照禁 |
+| `preset_extra_deny[preset]` | 某个岗位 | 该岗位额外禁用的（未配 `main_preset_extra_deny[preset]` 时，也是该 preset 主会话岗位级禁用的回落来源） |
+| `preset_allow[preset]` | 某个岗位 | 对**子代理**：**豁免集** —— 这些名字从地板里减掉，其余照禁。`main_preset_allow[preset]` 未设时，**主会话**回落把同一张表读成 keep-only（见下） |
+| `preset_extra_allow[preset]` | 某个岗位 | **子代专属豁免集**：子代理侧效果同 `preset_allow[preset]`，主会话路径永不读它 —— 只想豁免某岗位的子代理、不动该 preset 的主会话时用它 |
 | `main_deny` | 主会话（depth 0） | 你自己都不想在自己会话里看到的工具 |
 | `main_preset_extra_deny[preset]` | 以该 preset 打开的主会话 | 叠在 `main_deny` 之上的岗位级禁用 |
 | `main_preset_allow[preset]` | 以该 preset 打开的主会话 | 该主会话的 **keep-only** —— 只留清单内的工具可见 |
 
-**子代理**的合成顺序：`baseline_deny` ∪ `pending` → 减去 `preset_allow[preset]` → 并上 `preset_extra_deny[preset]`。
+**子代理**的合成顺序：`baseline_deny` ∪ `pending` → 减去（`preset_allow[preset]` ∪ `preset_extra_allow[preset]`）→ 并上 `preset_extra_deny[preset]`。
 
 > ★ **没有「挂了 `role-briefs` 就自动 keep-only」这条规则**。早期版本（v0.7.1）确实由引导模块
 > 把 `preset_allow[brief]` 当 keep-only 施加，但 **v0.14.5 已删除**：那份 restriction 写在
@@ -88,7 +89,7 @@ DSH 的子代理默认继承主会话的**全部工具**与**全部全局引导*
 > 现在插件**只注入提示引导**，**裁剪权威一律在 host 侧**。
 > 子代理想要 keep-only 面，走**组装面**（`dispatch_composed`），不走 preset 名单。
 
-**主会话**：若命中正面清单则转 keep-only（且**不叠加** `main_deny`）；否则裁 `main_deny` ∪ `main_preset_extra_deny[preset]`。注意 `main_preset_allow` 未设时会**回落**到共用的 `preset_allow[preset]` 键 —— 而共用键在主会话路径上同样是 keep-only。插件在这种回落发生时会告警，你能在宿主日志里看到。
+**主会话**：若命中正面清单则转 keep-only（且**不叠加** `main_deny`）；否则裁 `main_deny` ∪ `main_preset_extra_deny[preset]`。注意 `main_preset_allow` 未设时会**回落**到共用的 `preset_allow[preset]` 键 —— 而共用键在主会话路径上同样是 keep-only。插件在这种回落发生时会告警，你能在宿主日志里看到。只想豁免某岗位的子代理 ⇒ 写 `preset_extra_allow[preset]`：它永不参与回落，主会话不受影响。
 
 `PROTECTED_MAIN`（18 件核心工具：文件读写、规划、用户交互类……）**可裁，但保存时提醒与说明并要求确认**：本次修订使它们对主会话新致不可见时（keep-only 路径 `main_preset_allow` 同样适用），保存前逐件说明「将失去的能力」，确认后才落盘（建议另开 preset 来禁用官方核心工具; 这是提示不是硬约束, 确认后仍可在原主会话禁用）；落盘后照裁，只 warn 提醒后果（会话可能瘫）并记台账 `blockedProtected`。设计取舍：工具面治理只如实执行用户选择并告知后果，不替用户做"手滑保护"决定（用户明确要求"所有工具都应能在 preset 中禁用"）。
 
@@ -107,6 +108,8 @@ forced   →  由 preset 注册，restrict() 够不着 —— 面板里灰显
 ```
 
 失效条目**永不清理**：你禁掉的插件若再装回来，闸门还记得，策略即刻复效。
+
+**按作用域裁决。** 一件待裁决的新工具可以只放行或只禁用给「层级 × 范围」中的一格 —— 主会话 / 子代 × 全局 / 某个 preset。你只选格子，落键由插件按该 preset 的制式决定（名单制 preset 的主会话放行写 `main_preset_allow[preset]`，该 preset 仍在回落时先拆分；子代 × 某 preset 的放行一律写 `preset_extra_allow[preset]`）。裁决写进配置名单键（配置仍是唯一事实源），lock 条目只追加一条凭据（`rulings`）。除所选格子外，每个角色的有效面逐件不变（落盘前复算，不纯即拒）。通道：面板「⚖ 按作用域裁决」，或 `scripts/config-revise.mjs rule`（`--tool`、`--action allow|deny`、`--scope main|child`、`--preset`，另须 `--auth` 与 `--session`）。详见 [docs/config-revision-guide.md](docs/config-revision-guide.md) 第 6 节。
 
 ### 3. preset 访问控制
 
@@ -163,16 +166,16 @@ preset 可以在内部注册同名的空段，遮蔽全局提示里的同名段 
 
 | Tab | 作用 |
 |---|---|
-| 🏠 插件总览 | **只读**：一张「能力面 → 改哪个键 / 文件 → 走哪份规范 → 生效时点」静态表（与本节同口径），页顶「复制修订委托提示词」按钮把一段自包含的修订委托模板写进剪贴板（新开会话粘贴即可；流程见 [docs/config-revision-guide.md](docs/config-revision-guide.md)） |
+| 🏠 插件总览 | **只读**：一张「能力面 → 改哪个键 / 文件 → 走哪份规范 → 生效时点」静态表（与本节同口径），页顶「复制修订委托提示词」按钮把一段自包含的修订委托模板写进剪贴板（新开会话粘贴即可；流程见 [docs/config-revision-guide.md](docs/config-revision-guide.md)；模板的流程行指定 `plan --draft-out` 把草稿落盘、`preview_gate` 用 `draftPath` 读回这份草稿） |
 | 📋 全局工具面 | 三个一级区：**已禁用清单(子代理禁用)** / **已禁用清单(主会话禁用)** / **🟢 运行时工具面(常用件 + 未裁决)**——v0.16.11 起后两者合并为**单一常驻区**（常用件小节逐件用途+两层勾选在上；未裁决小节来源筛选+逐件解读+批量裁决提示词在下）。取消禁用的件落回本区恒可见，勾选⇒进上方禁用清单，进出有迹可循、不再凭空消失。两禁用层各占一区（兜底组各收本层的件⇒不重复渲染）；顶部一行总览给出「两层都禁 / 仅子代理禁 / 仅主会话禁」重叠分解。另含 main_deny 批量编辑区 |
 | 🧭 主会话与访问 | 哪些 preset 可被派单为子代；另含主会话按角色禁用。均为一级折叠区，各带**生效逻辑**说明（何时判定/名单如何叠加/fail-closed 兜底/作用域）。v0.16.11 起按角色区内新增 **main_preset_allow 逐件勾选正面清单编辑器**（keep-only：勾选=保留该件；启用以当前生效面为起点(或恢复上次选择, 跨开关记忆)；停用=记住选择并 delete 键回回落；可清空从零只勾少数几件；警示未勾选一律裁含核心能力、空清单[]=裁掉全部）。裸 JSON 保留作高级回退。v0.16.11 并修 splitAllow client 接线（拆分按钮曾抛"未知 op"） |
-| 👥 子代理按角色 | 每个岗位的最终禁用面，以及原始名单编辑器 |
+| 👥 子代理按角色 | 每个岗位的最终禁用面，以及原始名单编辑器。会同时改动同名主会话的勾选带「⚠跨层」徽标 —— 只想豁免该岗位的子代理，写 `preset_extra_allow[preset]`（待裁决的新工具走「⚖ 按作用域裁决」，落键同样是它） |
 | 🧪 能力标签 | `dispatch_composed` 用的 标签 → allow 名单 表。**缺省标签表随插件发布**（别人装上就有，无需手工配置）；决策面目录**自动生成并落盘**（面板刷新即重生成 ⇒ 热生效），只注入决策面角色 |
 | 📝 工具说明 | 逐件用途说明台账：已标注多少件、多少件达标、以及**待标注队列**（可就地补写） |
 | 📊 调用频率 | 按工具、按 preset 的调用量，以及最近 40 个会话的逐会话明细（更早的会话自动移出列表） |
 | 📜 裁剪台账 | 每次 agent 创建一行；治理事件（lock 损坏、配置损坏、闸门错误、引导缺失）为红行 |
-| 🚦 闸门与发现 | 待裁决项（每件工具四个动作），以及每个失效名单条目的逐条原因 |
-| 🔍 生效面预览 | **只读观察**（不可勾选）：选定 preset，按已保存配置复算所有治理逻辑后的最终工具面，逐件 √=可见 / ×=被裁，双列=主会话(手开该 preset 的 depth0)/子会话(被派单 subagent)；悬停 √/× 看归因。host previewFace 纯只读仿真，复用执法权威函数，与裁剪逻辑一致性探针对账 |
+| 🚦 闸门与发现 | 待裁决项（每件工具四个动作），每个失效名单条目的逐条原因，以及「⚖ 按作用域裁决」展开区：把一件待裁决工具放行 / 禁用给某一层 × 某个范围（放行须确认；写配置名单键、lock 条目留凭据；已裁决的件带「⚖ 已裁决」徽标） |
+| 🔍 生效面预览 | **只读观察**（不可勾选）：选定 preset，按已保存配置复算所有治理逻辑后的最终工具面，逐件 √=可见 / ×=被裁，双列=主会话(手开该 preset 的 depth0)/子会话(被派单 subagent)；悬停 √/× 看归因。页头给「可见 N / 在册 M」，经作用域裁决放行的件带「⚖ 已裁决」徽标。host previewFace 纯只读仿真，复用执法权威函数，与裁剪逻辑一致性探针对账 |
 | ✏️ 文案覆盖 | **只读**（无输入框、无按钮）：列出经配置键 `tool_text_override` 覆盖了说明文本的工具——覆盖了哪些字段、被替换文本的原 → 新字节数、整个工具 schema 的前 → 后字节数，每行可展开原文 / 覆盖文对照与 `_note`。头部给出组装包装状态、经包装的组装次数（实际改写次数）与生效中的 agent 数；配置问题以告警列出。只替换**发给模型的** description 文本，不改任何结构字段；只对之后创建的 agent 生效。修改由 agent 按 `docs/tool-text-override.md` 操作 |
 
 ### 8. 只读诊断（`explain_gate`）
@@ -293,7 +296,7 @@ npm i dsh-depth-tool-gate
 ```jsonc
 {
   "dependencies": {
-    "dsh-depth-tool-gate": "^0.19.2"
+    "dsh-depth-tool-gate": "^0.20.0"
   },
   "dsh": {
     "profile": {
@@ -363,6 +366,7 @@ npm i dsh-depth-tool-gate
   "autoDenyNew": true,                // 拦后来出现的工具名, 直到裁决
   "baseline_deny": ["tool_name", "section:computer-use:dsh-cua"],  // 所有子代理的地板; section:/context: 前缀 = 裁段/上下文(见 §11)
   "preset_allow": { "my-role": ["tool_name"] },        // 按岗位从地板豁免
+  "preset_extra_allow": { "my-role": ["tool_name"] },  // 子代专属豁免，按岗位；主会话路径永不读它
   "preset_extra_deny": { "my-role": ["tool_name"] },  // 按岗位额外禁用
   "main_deny": ["tool_name", "cua_run_code"],          // 仅主会话; 自有层工具直接写工具名(定义不可见+调用被拒)
   "main_preset_allow": { "my-preset": ["tool_name"] },        // keep-only, 主会话
@@ -376,7 +380,7 @@ npm i dsh-depth-tool-gate
 }
 ```
 
-**修改方式**：配置文件是策略期望状态的**唯一可编辑事实源**。修订走 **[《配置修订规范》](docs/config-revision-guide.md)** —— 用户当轮明示授权 → agent 用只读工具 `preview_gate` 做写前仿真（各角色有效面增删、保护命中、档位）→ `scripts/config-revise.mjs plan` / `apply` 写入（只改点名的键、自动备份、修订账本、保护检查）。面板保存用于观察与临时调整，**留痕**：先预览再确认、带并发检测（配置被其它窗口或 agent 改过即拒存 `config-changed`）、落盘前自动备份、记台账 `config-saved`。两级保护：dtg 自注册工具（`explain_gate` / `describe_tools` / `dispatch_composed` / `list_agent_presets` / `preview_gate`）对无 keep-only 清单的主会话不可裁（保存拒存 + 运行时剔除）；官方核心工具（`PROTECTED_MAIN` 18 件）可裁，但本次修订使它们新致不可见时须逐件确认（建议另开 preset 来禁用官方核心工具）。
+**修改方式**：配置文件是策略期望状态的**唯一可编辑事实源**。修订走 **[《配置修订规范》](docs/config-revision-guide.md)** —— 用户当轮明示授权 → agent 用只读工具 `preview_gate` 做写前仿真（各角色有效面增删、保护命中、档位）→ `scripts/config-revise.mjs plan` / `apply` 写入（只改点名的键、自动备份、修订账本、保护检查；`plan --draft-out <文件>` 把仿真草稿落盘，供 `preview_gate` 用 `draftPath` 读回）。待裁决新工具的「只给某一层 × 某个范围」放行 / 禁用走作用域裁决通道（面板「⚖ 按作用域裁决」或 `config-revise.mjs rule`），不手写进 allow 类键。面板保存用于观察与临时调整，**留痕**：先预览再确认、带并发检测（配置被其它窗口或 agent 改过即拒存 `config-changed`）、落盘前自动备份、记台账 `config-saved`。两级保护：dtg 自注册工具（`explain_gate` / `describe_tools` / `dispatch_composed` / `list_agent_presets` / `preview_gate`）对无 keep-only 清单的主会话不可裁（保存拒存 + 运行时剔除）；官方核心工具（`PROTECTED_MAIN` 18 件）可裁，但本次修订使它们新致不可见时须逐件确认（建议另开 preset 来禁用官方核心工具）。
 
 要点：
 
@@ -408,7 +412,7 @@ npm i dsh-depth-tool-gate
 | 路径 | 作用 |
 |---|---|
 | `profiles/<profile>/depth-tool-gate.config.json` | 策略（上面） |
-| `profiles/<profile>/depth-tool-gate.lock.json` | 新工具闸门状态 —— 由插件维护，勿手编 |
+| `profiles/<profile>/depth-tool-gate.lock.json` | 新工具闸门状态 —— 由插件维护，勿手编；条目带作用域裁决通道写入的 `rulings` 凭据 |
 | `profiles/<profile>/depth-tool-gate.revision-log.jsonl` | 修订账本 —— `scripts/config-revise.mjs` 追加写，一条 = 一次 agent 修订或回滚（授权原话、前后 hash、备份路径） |
 | `profiles/<profile>/._backup/depth-tool-gate/` | 写前自动备份 —— 面板保存与修订脚本共用，文件名 `<yyyyMMdd-HHmmss>-<hash8>.config.json` |
 | `profiles/<profile>/depth-tool-gate.usage.json` | 调用频率快照 |
@@ -451,7 +455,7 @@ npm i dsh-depth-tool-gate
 | [面板指南](docs/panel-guide.md) | 逐个 Tab、逐个字段 |
 | [Agent FAQ](docs/agent-faq.md) | 机制如何运作，从 agent 的视角看 |
 | [调整模式指导](docs/adjustment-guide.md) | **怎么动手调** —— 意图→通道决策树、语义陷阱、生效时点、安全流程 |
-| [配置修订规范](docs/config-revision-guide.md) | **改配置走这份** —— 两级保护（自身工具硬保护 / 官方核心工具软保护）、配置键速查、agent 修订流程（`preview_gate` 仿真 → `config-revise.mjs` 写入 → 验证 → 回滚）、面板保存留痕、独立审查方式 |
+| [配置修订规范](docs/config-revision-guide.md) | **改配置走这份** —— 两级保护（自身工具硬保护 / 官方核心工具软保护）、配置键速查、agent 修订流程（`preview_gate` 仿真 → `config-revise.mjs` 写入 → 验证 → 回滚）、新工具的按作用域裁决（`config-revise.mjs rule`）、面板保存留痕、独立审查方式 |
 | [发布状态机](docs/release-state-machine.md) | **改哪层、多久生效、怎么判定** —— client / host / 配置三层的生效动作与验证、能力位徽标、发布链 |
 | [上下文治理裁决向导](docs/context-adjudication-guide.md) | **拿到面板解读提示词后**：怎么查证、四问、给 `VERDICT`、回写与验证 —— 七步闭环 |
 | [兼容矩阵](docs/compatibility.md) | **适配哪些 DSH 版本** —— engines.dsh 闸语义、实测版本矩阵、升级纪律与豁免通道 |

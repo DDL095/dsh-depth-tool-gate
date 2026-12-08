@@ -10,6 +10,7 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 
 | 版本 | npm | GitHub Release | 说明 |
 |---|---|---|---|
+| **0.20.0** (2026-12-08) | **未发布**（源仓 `main`；npm 与 GitHub Release 由用户手动；核对 `node scripts/release-reconcile.mjs 0.20.0`） | 未建 | **待裁决新工具按作用域裁决**: 新键 `preset_extra_allow` + 面板「⚖ 按作用域裁决」/ `scripts/config-revise.mjs rule` + lock 条目 `rulings` 凭据（配置承载, lock 留凭）+ `preview_gate` 增 `draftPath` / `plan --draft-out` + 宿主与脚本共用的集合组合层 `face-core.mjs`。★ host/client 改动需重启；版本标记 = 源仓 commit `04b36de`；详情见下方 v0.20.0 节 |
 | 0.16.3 | **不发** | 保留 | 内容已被 0.16.4 完全覆盖 |
 | 0.16.4 | 已发 | 保留 | |
 | 0.16.5 | **不发** | 保留 | 内容已被 0.16.6 完全覆盖（纯文档对齐那版） |
@@ -37,6 +38,39 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 | **0.18.1** (2026-11-27) | 待发（用户决定） | 未建 | 面板: 上下文治理分级折叠 + 按冒号前缀分组 + 解读提示词(行/组/类三入口, 内嵌面板已知信息, 全局/角色两通道) + 所有解读按钮点击即复制; 宿主零改动 |
 | **0.18.0** (2026-11-27) | 待发（用户决定） | 未建 | 上下文治理按角色差异化: 两个角色页勾选段 / 上下文 / 自有层工具写进现有角色名单通道; 宿主五处修复(非数组守卫 / 保存保留空专属键 / keep-only 空清单照常 restrict + 全裁台账 / null 认未给 / 豁免减法按种类:裸名); 九轮多模型审查 + 真实子代理冒烟; 两步 canary 见 docs/context-gate-v0.18.0.md |
 | **0.17.0** (2026-11-26) | 待发（用户决定；npm/GitHub Release 由用户手动） | 未建 | 上下文控制面：名单里的 `section:`/`context:` 前缀条目裁系统提示段与动态上下文，被点名的 agent 自有层工具（如 `cua_run_code`）定义不可见+调用被拒；含 0.16.15+ 未发布修复（dispatch_composed 双形状等，见下条）。★ host 改动需重启；**0.17.0 不预置任何上下文/自有层规则**（升级后行为与 0.16.15 一致，由用户在面板勾选） |
+
+> ★ **0.17.0–0.19.1 未发布到 npm 同属有意为之**: 上表逐行标「待发 / 未发布」, 发布时点由用户决定; 各版的内容与版本标记保留在上表与下方对应版本节, 不是漏发, 不要顺手补发。
+
+## v0.20.0 (2026-12-08) —— 待裁决新工具按作用域裁决 + 草稿落盘通道
+
+> 定位: **放行拆分 = 配置承载 + lock 留凭** —— 一件待裁决的新工具可以只放行 / 只禁用给「层级 × 范围」中的一格(主会话 / 子代 × 全局 / 某个 preset); 裁决写进配置名单键(配置仍是唯一事实源), lock 条目只追加一条 `rulings` 凭据。修订流程的仿真草稿改为落盘文件, 经 `draftPath` 交给 `preview_gate`。★ host/client 改动需重启生效。
+> 版本标记: 源仓 commit `04b36de`。
+
+### 做了什么
+- **新键 `preset_extra_allow[preset]`**(顶层 `{ preset: string[] }`): 子代专属豁免集, 与 `preset_allow[preset]` 并集做减法, 主会话取值链不读它(永不参与回落); 用于「只豁免某 preset 的子代、不动它的主会话」。
+- **按作用域裁决**(面板「🚦 闸门与发现」页的「⚖ 按作用域裁决」, 或 `scripts/config-revise.mjs rule`, 脚本须 `--auth` + `--session`): 主会话 × 全局(放行无动作; 禁用走 `main_deny`, 「主会话禁」语义保持不变)/ 主会话 × 名单制 preset(放行写 `main_preset_allow[X]`, 仍在回落时先拆分; 禁用: 件不在清单 ⇒ 记录型, 在清单 ⇒ 移除)/ 主会话 × 负面清单制 preset(禁用写 `main_preset_extra_deny[X]`, 加裁经回落生效时先物化)/ 子代 × 全局(沿用 `state` 与 `baseline_deny`)/ 子代 × 任意 preset(放行一律写 `preset_extra_allow[X]`; 禁用: 本就不可见 ⇒ 记录型, 在放行键里 ⇒ 移除, 其余写 `preset_extra_deny[X]`)。记录型裁决同样写入 `rulings`(四种制式同一口径, 配置不变); 回落态下凡会波及主会话面的操作先拆分或先物化, 不直接改共用键(含首次新建会经回落作用于主会话的键: 先给主会话物化出自己的键, 共用键不存在时为显式空表); 落盘后复算作用域纯度, 不纯即拒; 放行型须用户确认(面板确认框 / 脚本 `--confirm-expanded`); 台账 `lock-scoped-rule`。
+- **lock 条目 `rulings[]`**(`{ scope, preset, decision, key, via, at }`): append-only, 同 `(scope, preset, key)` 最末一条有效; 全局范围的裁决不写凭据。带凭据的放进 allow 类键不再被修订脚本退出码 4 拦(`ruledPlacements` 标注), 无凭据照拦。
+- **`preview_gate` 增 `draftPath`**(与 `draft` 互斥): 读 `plan --draft-out` 落盘的草稿文件(绝对路径 `.json`、常规文件、≤ 1 MiB、顶层键白名单); 出参增 `draftSource` / `basis` / `roles[*].knownCount` / `lock.ruledPlacements` / `lock.scoped`; 件数写「可见 N / 在册 M」, 变化统一写「将不可见 / 新增可见」。
+- **`plan --draft-out <路径>`**: 把 `previewDraft` 原子写入草稿文件, `--json` 另给 `draftFile { path, bytes, draftHash, keys }`; 委托提示词模板的流程行同步(规范 / client.js / 面板探针副本三处逐字一致)。
+- **共用集合组合层 `face-core.mjs`**(`composeRoleFaces` / `allowKeyScope` / `hasRuling` / `planScopedRuling`): 宿主 `previewFace` 与修订脚本 `roleFace` 用同一份实现; 常量同步守卫 `CHILD_MIN_FACE` / `DRAFT_TOP_KEYS`。
+- **peer 解析器双布局**(`peer-resolver.mjs`): 宿主 `dsh-tools` 的定位同时认嵌套(`nested`)与同级提升(`hoisted`)两种安装布局, 读 `package.json` 认包名并取版本(不凭目录名); 其余形态仍解析不到 ⇒ 降级 fail-closed。启动日志增「宿主 peer 已就绪(锚点; dsh-tools 版本 · 布局 · 位置)」, `status()` 增只读字段 `peer_layout`。探针 `scripts/probe-peer-resolver.mjs`。
+- **脚本入口落点**(`scripts/rule-allow-tool.mjs` 无旗标用法): 认 `DSH_HOME`(与宿主同式: 未设 ⇒ `~/.dsh`, 其下 `profiles/web`), 写生产运行位前打印一行提示; 未识别的 `-` 参数与裸词 `deny` / `disable` 退出码 2 拒写; 读不出配置 / lock 改一行报错(退出码 1)。守卫 `scripts/probe-script-targets.mjs`。
+- **探针**(本版新增与前版扩充; 判据 / 变异数见各探针文件头与实跑输出): `probe-script-targets.mjs`(脚本写哪里)、`probe-scoped-rule.mjs`(作用域裁决规划与落盘)、`probe-face-parity.mjs`(共用集合组合层两侧对拍)、`probe-panel-scoped-rule.mjs`(面板按作用域裁决)、`probe-integration-scoped-rule.mjs`(面板 × 真宿主端到端)、`probe-peer-resolver.mjs`(peer 解析与布局)、`probe-env-registry.mjs`(宿主环境注册表在位时的包装 / guard)。
+- **文档**: `docs/config-revision-guide.md`(术语表、作用域裁决、草稿通道、禁止项边界、已知限制与同步清单)、`preset-policy.md` §10.6(一键两用辨析)、`adjustment-guide.md`、`audit-schema.md`(`lock-scoped-rule` 与 `rulings`)、`parameters.md`、`panel-guide.md`、`agent-faq.md` Q10、`compatibility.md`(DSH 0.2.3-alpha.4 静态复核)、README 双语、`internal/docs/DEV-SOP.md`(升级必查第 5 项、集合组合层同步纪律); `prompt-slim.mjs` 五个本机定制段加注释标记(去注释后与改前逐字节相同)。
+
+### 验收
+- 文档守卫(2026-12-08 分支开发态实测, 隔离 `DSH_HOME`; 同伴改动陆续落地后的快照): `smoke-readme-facts` 164/0; `probe-release-docs` 244/0(其中「配置修订规范登记守卫」含作用域裁决 / 草稿通道 / 台账事件 / 参数台账的登记判据与变异通道); `probe-doc-packaging` 80/0; `probe-panel-guide` 43/0。
+- 宿主 / 脚本 / 面板侧行为探针(作用域裁决、草稿通道、两侧面同宇宙对拍)的逐条结果由各自的提交说明记载; 探针支数快照见下一行。
+- 探针支数快照(2026-12-08 终校复跑, 各支独立隔离 `DSH_HOME`): `probe-script-targets` 95/0(判据 9 组 · 变异 9 条); `probe-scoped-rule` 52/52(判据 17 · 变异 33 · 阴性对照 2); `probe-face-parity` 38/38(判据 7 · 变异 28 · 阴性对照 3); `probe-panel-scoped-rule` 105/0; `probe-integration-scoped-rule` 65/0; `probe-peer-resolver` 65/0(`DTG_A4_HOST_PKG` 指向 0.2.3-alpha.4 宿主包; 不给则 62 过 + 1 跳过); `probe-env-registry` 13/13(`--dsh-root` 指向 0.2.3-alpha.4 宿主包; 对已安装的 0.2.3-alpha.3 宿主全部 SKIP、退出码 2); `probe-config-revise` 166/166(判据 59 · 变异 105 · 阴性对照 2); `probe-host-contracts` 22/0(已安装的 0.2.3-alpha.3 宿主)、22/0(`--dsh-root` 指向 0.2.3-alpha.4 研究闭包)。
+- 全量复跑的终校记录(两方各自的全量口径, 不同于上一行的逐支快照): **实现方**全量隔离复跑 —— 77 支 = 75 支退出 0 + 2 支 SKIP(`a18-mutation` / `alpha3-compat`); **独立审查方**复跑(最新磁盘)—— 83 支 = 68 支通过(3029 断言 / 0 失败)+ 5 支环境性失败(`alpha3-compat` 与 `env-registry` 在已安装的 0.2.3-alpha.3 宿主上按设计退 2; `engines-compat` / `v132-truth` 在副本里缺宿主件; `a18` 缺 release-out)+ 10 支跳过; smoke 全绿(`smoke-readme-facts` 164/0 等)。
+- 独立审查: 首轮有条件通过(无阻断), 增量复审通过; 报告见仓外审查卷宗。
+- **待终校**(本文不代填): 版本标记 commit; DSH 0.2.3-alpha.4 的运行时实测与探针矩阵(静态复核通过, 运行时实测与探针矩阵待沙箱补; 出厂工具名按仓内扫描器口径 70 → 71 —— 原有工具名逐件仍在、内置能力表与默认基线无需改, alpha.4 另有一件条件注册的 `change_host`, 宿主开启 `allowHostSwitch` 后由新工具闸门按待裁决处理)。
+
+### 生效与部署
+- host/client 改动需重启生效(用户自行重启); 修订脚本独立于宿主运行, 不需重启。
+
+### 发布
+- **未发布**(截至 2026-12-08): 版本标记 = 源仓 commit `04b36de`; npm 与 GitHub Release 由用户手动。
 
 ## v0.19.2 (2026-12-07) —— 配置治理: 保存加固 + 写前仿真 + 修订脚本 + 配置修订规范
 

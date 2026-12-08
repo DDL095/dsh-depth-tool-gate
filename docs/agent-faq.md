@@ -13,11 +13,12 @@
 会。`main_deny`（config 一级键）对 **depth0 主会话**生效——只裁显式名单，新工具不波及主会话（autoDenyNew 不作用于 main）。`PROTECTED_MAIN`（18 件核心能力）**可裁**：保存时若本次修订使它们对主会话新致不可见，先逐件提醒与说明「将失去的能力」并要求确认（建议另开 preset 来禁用官方核心工具; 提示而非硬约束, 确认后仍可在原主会话禁用）；落盘后照裁，只 warn 提醒后果（会话可能瘫）并记台账 `blockedProtected`——这是既定设计，用户明确要求"所有工具都应能在 preset 中禁用"。**只对之后创建或恢复的会话生效**（已开的不追溯）。典型用法：低频大定义工具按需裁（当前在裁：文生图三件 generate_image/generate_images/edit_image）。
 
 ## Q3: 同一工具能否主会话和子代理分别裁？
-能，多套名单各管一层：`baseline_deny`（子代全局底线）→ `preset_extra_deny[preset]`（角色加裁）→ `preset_allow[preset]`（角色正面清单）→ `main_deny`（主会话）→ `main_preset_extra_deny[preset]` / `main_preset_allow[preset]`（主会话按角色）。同一工具名可出现在任意组合。
+能，多套名单各管一层：`baseline_deny`（子代全局底线）→ `preset_extra_deny[preset]`（角色加裁）→ `preset_allow[preset]` / `preset_extra_allow[preset]`（角色豁免；后者只给子代）→ `main_deny`（主会话）→ `main_preset_extra_deny[preset]` / `main_preset_allow[preset]`（主会话按角色）。同一工具名可出现在任意组合。
 
 ⚠ `preset_allow` 有**双重语义**，是本插件最容易踩的坑：
 - 对**普通子代理**＝从禁用底线里**豁免**这些名（其余照常全裁）—— 恒为豁免集，**无其它分支**；
 - 对**主会话**（未配 `main_preset_allow` 时回落共用键）＝**keep-only**，且 `main_deny` 不再叠加。
+- **只想豁免子代、不动主会话 ⇒ 写 `preset_extra_allow[preset]`**（子代专属豁免，与 `preset_allow[preset]` 并集做减法；主会话取值链不读它，永不参与回落）。`preset_extra_deny[preset]` 同样双重语义：子代加裁，且未配 `main_preset_extra_deny[preset]` 时回落成主会话的角色加裁 —— 要只禁子代，两键都配。
 
 ⚠️ **不存在「挂了 role-briefs 的 preset 就自动 keep-only」这条规则**（源码级核实：
 `effectiveDeny()` 里 `preset_allow` 只作豁免集用；子代路径**没有任何** `restrict({allow})`
@@ -28,7 +29,17 @@
 能。`preset_deny`（数组）：名单内 preset 作为子代创建时被限制到最小回报面（note_search/send_message）并记台账 `preset-denied`（红行）；fail-closed（restrict 失败兜底 deny 全量已知工具，**绝不保留完整面**）；depth0 手开会话不受限（限的是派单链）；`list_agent_presets` 枚举同步隐藏（宿主 UI 的 preset 列表仍会显示）。⚠ 已知限制：子代仍会 spawn（占资源）后才被裁——入口前置校验是改进方向。
 
 ## Q5: 某工具为什么看不到？怎么自查？
-调 `explain_gate`（只读工具，会话内 agent 调用）：返回可见数 + 被裁名单的原因归因（`preset_rules.deny` 用户显式禁用 / `main_deny` / `main_preset_extra_deny` / `baseline_deny` / `preset_extra_deny` / `preset_allow 豁免集外` / `lock pending` 待裁决 / `preset 自带工具` 不在本会话挂载范围 / `host-restrict` 宿主或上游插件裁的·非 dtg 通道；**无对应规则 ⇒ 报 `dtg-unknown`**）。新工具首次出现会被 lock 闸门记 pending（autoDenyNew 默认拦截子代，主会话可见），需面板「🚦 闸门与发现」页或 `rule` 裁决。
+调 `explain_gate`（只读工具，会话内 agent 调用）：返回可见数 + 被裁名单的原因归因（`preset_rules.deny` 用户显式禁用 / `main_deny` / `main_preset_extra_deny` / `baseline_deny` / `preset_extra_deny` / `preset_allow 豁免集外` / `lock pending` 待裁决 / `preset 自带工具` 不在本会话挂载范围 / `host-restrict` 宿主或上游插件裁的·非 dtg 通道；**无对应规则 ⇒ 报 `dtg-unknown`**）。新工具首次出现会被 lock 闸门记 pending（autoDenyNew 默认拦截子代，主会话可见），需面板「🚦 闸门与发现」页（含「⚖ 按作用域裁决」）、`scripts/rule-allow-tool.mjs` 或 `scripts/config-revise.mjs rule`（带 `--scope` / `--preset`，须 `--auth` 与 `--session`）裁决，见 Q10。主会话侧「角色加裁」的归因按实际生效键书写：只配了共用加裁键时是「角色加裁 preset_extra_deny(回落生效: 主会话@本 preset 未配 main_preset_extra_deny, 共用键经回落作用于主会话)」，配了 `main_preset_extra_deny[preset]` 才是「角色加裁 main_preset_extra_deny」；`preview_gate` 的归因行透传同一段文字。
+
+## Q10: 怎么把一件待裁决的新工具只放行 / 只禁用给某一层、某个范围？
+走**作用域裁决**（层级 × 范围），不要手写 allow 类键绕过 pending（《配置修订规范》第 8 节禁止项）：
+- **子代 × 全局**：面板 pending 行的「✅ 放行 / 🚫 子代理禁」，或命令行 `node scripts/rule-allow-tool.mjs <工具名> [...]`（只做放行：裸词 `deny` / `disable` 和它不认的 `-` 旗标都会报错、退出码 2、不写任何文件；带作用域裁决旗标时它转调 `config-revise.mjs rule`）。这条路径直接写运行位的 lock：落点取 `DSH_HOME`，未设即生产运行位 `~/.dsh/profiles/web`，写生产位时会先打印一行「⚠ 写入生产运行位」；实验 / 审查请先设隔离 `DSH_HOME`。
+- **子代 × 某个 preset**：一律写 `preset_extra_allow[X]`（不碰双语义的 `preset_allow[X]`）—— 面板「⚖ 按作用域裁决」，或 `node scripts/config-revise.mjs rule --tool <名> --action allow --scope child --preset <X> --config <路径> --auth "<授权原话>" --session <id> --confirm-expanded`。
+- **主会话 × 某个 preset**：名单制 preset 的放行写 `main_preset_allow[X]`（X 仍在回落 ⇒ 先拆分），禁用则从正面清单移除；负面清单制 preset 的禁用写 `main_preset_extra_deny[X]`（角色加裁正经回落生效 ⇒ 先物化），放行无动作。
+- **该格的正面清单是显式空表（如 `main_preset_allow[X] = []`）时**：对主会话@X 的单件放行会被纯度自检以 `scope-not-pure` 拒绝（该态下主会话@X 只剩插件自身工具与强制件可见，清单一变非空，自身工具即被裁）⇒ 改走整表修订：`plan` → 仿真 → 审查 → `apply` 写 `main_preset_allow[X]` 的完整内容，或在面板角色名单页编辑清单（《配置修订规范》第 9 节第 20 条）。
+- **禁用时件在该作用域本就不可见** ⇒ 记录型：只记一条裁决凭据，配置不变。子代的禁用：件在放行键里 ⇒ 从该键移除（动的是共用清单且主会话仍经回落读它 ⇒ 先拆分，主会话面逐件不变）；其余可见件 ⇒ 写 `preset_extra_deny[X]`（主会话回落读共用加裁键时先物化，哪怕是首次新建：先给主会话写出自己的 `main_preset_extra_deny[X]`，共用键还不存在时写出的是空表）。
+- **主会话 × 全局**：禁用走 `main_deny`（「🧭 主会话禁」键，同时消 pending）；放行无动作。
+裁决写进配置名单键（配置仍是唯一事实源），lock 条目只追加一条 `rulings` 凭据，台账记 `lock-scoped-rule`；除目标作用域外任何角色的面逐件不变（落盘前复算，不纯即拒）。脚本通道先 `--dry-run` 看落键(预演不需要授权; 正式执行须 `--auth` 与 `--session`, 裁决条目不能 `rollback`, 撤销用反向裁决)；流程与确认见《配置修订规范》第 6 节。
 
 ## Q6: 工具调用频率哪里看？
 面板「📊 调用频率」Tab 或网关方法 `usageStats()`：per-tool 总量 + per-preset 分桶 + 最近 40 个会话的明细。数据=dtg 自采（`session/event` 的 `tool/call` 事件，O(1) 内存计数，键上限 4096，超限归并 `__overflow__`），快照落盘 `depth-tool-gate.usage.json` → **重启不清零**；不落 arguments（敏感+体积）。口径=调用尝试次数（不分成败）。
@@ -52,6 +63,6 @@
 ## 权威数据源
 - 配置：`~/.dsh/profiles/web/depth-tool-gate.config.json`（热读，保存即生效）
 - 台账：`~/.dsh/logs/depth-tool-gate/audit.jsonl`
-- lock：`~/.dsh/profiles/web/depth-tool-gate.lock.json`（新工具闸门状态；**四态** = `pending` / `seen` / `forced` / `preset`，详见 `audit-schema.md`）
+- lock：`~/.dsh/profiles/web/depth-tool-gate.lock.json`（新工具闸门状态；**四态** = `pending` / `seen` / `forced` / `preset`；条目可带 `rulings[]` 裁决凭据，详见 `audit-schema.md`）
 - 运行时：面板（设置→子代理工具面）或 `explain_gate` 工具
 - 面板裁决提示词（上下文条目 🔍 / 🤖）→ [context-adjudication-guide.md](./context-adjudication-guide.md)

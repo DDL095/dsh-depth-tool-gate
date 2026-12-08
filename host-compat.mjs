@@ -31,14 +31,17 @@
  *   ★ alpha.2 的形状**完全不动**: 宿主自带 view ⇒ 兼容层不介入(零行为变化)。
  */
 
-/** 宿主工具面形状。 */
+/** 宿主工具面形状。键名按**形状**起(与具体版本号解耦: 宿主再升级时只有注释里的版本范围要改, 键名不动)。 */
 export const HOST_SHAPE = Object.freeze({
-	/** 0.2.3-alpha.2: definitions()/view() 在, 无根注册表。 */
-	ALPHA2: "alpha2",
-	/** 0.2.3-alpha.3: 根注册表(getAll()/setRoot()), 无 definitions()/view()。 */
-	ALPHA3: "alpha3",
+	/** 旧式读口: definitions()/view() 在, 无根注册表(0.2.3-alpha.2)。 */
+	LEGACY_DEFINITIONS: "alpha2",
+	/** 根注册表: getAll()/setRoot(), 无 definitions()/view()(0.2.3-alpha.3 起, alpha.4 复核未变)。 */
+	ROOT_REGISTRY: "alpha3",
 	/** 两种都不像(宿主再升级): 一律 fail-loud。 */
 	UNKNOWN: "unknown",
+	/* 同值别名(旧键名): 值不变 ⇒ 对外可比性、日志口径与既有探针不受影响; 本仓代码一律用上面的形状名。 */
+	ALPHA2: "alpha2",
+	ALPHA3: "alpha3",
 });
 
 /** 兼容 view 的标记(装在原型上的那个函数上; 用来区分"宿主自带 view"与"本插件装的")。 */
@@ -65,9 +68,9 @@ export function detectHostShape(tools) {
 	const hasView = own("view");
 	let shape = HOST_SHAPE.UNKNOWN;
 	/* alpha.2: definitions + view, 且没有根注册表入口。 */
-	if (hasDefinitions && hasView && !hasSetRoot) shape = HOST_SHAPE.ALPHA2;
+	if (hasDefinitions && hasView && !hasSetRoot) shape = HOST_SHAPE.LEGACY_DEFINITIONS;
 	/* alpha.3: 根注册表(getAll + setRoot), 且没有 definitions。 */
-	else if (hasGetAll && hasSetRoot && !hasDefinitions) shape = HOST_SHAPE.ALPHA3;
+	else if (hasGetAll && hasSetRoot && !hasDefinitions) shape = HOST_SHAPE.ROOT_REGISTRY;
 	return {
 		shape, proto,
 		hasDefinitions, hasGetAll, hasSetRoot, hasView,
@@ -81,8 +84,8 @@ export function detectHostShape(tools) {
  * @returns {string|null} "definitions"(alpha.2) / "getAll"(alpha.3) / null(未知)。
  */
 export function modelListMethod(info) {
-	if (info?.shape === HOST_SHAPE.ALPHA2) return "definitions";
-	if (info?.shape === HOST_SHAPE.ALPHA3) return "getAll";
+	if (info?.shape === HOST_SHAPE.LEGACY_DEFINITIONS) return "definitions";
+	if (info?.shape === HOST_SHAPE.ROOT_REGISTRY) return "getAll";
 	return null;
 }
 
@@ -141,7 +144,7 @@ export function buildView(tools, scope) {
 		}
 		return v;
 	}
-	if (info.shape === HOST_SHAPE.ALPHA3) return alpha3View(tools, scope, info);
+	if (info.shape === HOST_SHAPE.ROOT_REGISTRY) return alpha3View(tools, scope, info);
 	throw new Error(`宿主工具服务形状未知(shape=${info?.shape}) —— 无法产出兼容视图(调用方须按 fail-loud 处理)`);
 }
 
@@ -159,10 +162,10 @@ const VIEW_STATE = (() => {
  */
 export function installViewCompat(tools, token) {
 	const info = detectHostShape(tools);
-	if (info.shape === HOST_SHAPE.ALPHA2) {
+	if (info.shape === HOST_SHAPE.LEGACY_DEFINITIONS) {
 		return { ok: true, installed: false, owned: false, shape: info.shape, reason: "宿主自带 view(0.2.3-alpha.2) —— 兼容层不介入" };
 	}
-	if (info.shape !== HOST_SHAPE.ALPHA3) {
+	if (info.shape !== HOST_SHAPE.ROOT_REGISTRY) {
 		return { ok: false, installed: false, owned: false, shape: info.shape, reason: "宿主工具面形状未知 —— 不装兼容 view(调用方须 fail-loud)" };
 	}
 	if (!info.proto) {

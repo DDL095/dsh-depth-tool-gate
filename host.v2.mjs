@@ -15,6 +15,7 @@
  *   baseline_deny          所有子代理(depth>0)的底线
  *   preset_extra_deny[p]   按角色的加裁
  *   preset_allow[p]        按角色的正面清单(名单即意图, 命中即豁免 baseline)
+ *   preset_extra_allow[p]  按角色的专属豁免(作用域裁决「子代放行」的落键; 不参与主会话回落)
  *   main_deny              主会话(depth 0)的显式禁用面
  *   main_preset_extra_deny[p] / main_preset_allow[p]
  *                          主会话按角色: 与子代侧分键配置, 未配置时回落共用键
@@ -23,6 +24,8 @@
  *   运行时首见的工具名记为 pending; autoDenyNew(默认开)时 pending 件并入裁剪,
  *   人工裁决(rule)后才放行 —— 宿主升级或新装插件不会悄悄扩大子代理面。
  *   三态: pending(待裁决) / seen(已裁决) / forced(preset 注册, restrict 不可达)。
+ *   作用域裁决: 工具留 pending 态, 在条目 rulings 里追加凭据(同一「作用域 × preset × 键」末条生效);
+ *   放行 / 禁用只作用于「一个角色 × 一个 preset」(面板「按作用域裁决」/ gateSvc.rule / config-revise.mjs rule 共用 face-core.mjs 的规划)。
  *   失效条目永不清理: 来源停用后再装回即自动复效。
  *
  * ── 主会话裁剪的差异语义 ────────────────────────────────────────────────
@@ -48,7 +51,7 @@
  *   ④ 数据面走 TypertRemoteService 网关(信封剥离 + 闭包兜底)。
  *
  * 配置: <profile 目录>/depth-tool-gate.config.json
- *   { baseline_deny: [...], preset_allow: {...}, preset_extra_deny: {...},
+ *   { baseline_deny: [...], preset_allow: {...}, preset_extra_allow: {...}, preset_extra_deny: {...},
  *     main_deny: [...], main_preset_allow: {...}, main_preset_extra_deny: {...},
  *     preset_deny: [...], capabilities: {...}, autoDenyNew: true, enabled: true,
  *     main_gate?: boolean,            (可选; [v0.19.1] 主会话闸门三态, 缺省=沿用旧行为, 见下方 ①)
@@ -193,9 +196,9 @@
  *   schema, 不碰注册定义与 ToolStep 的身份表)。任一不成立 ⇒ 文案覆盖降级(failed / 未被走到, 台账 text-override-wrap-failed),
  *   裁剪与组装不受影响。宿主侧语义变更时, 见 docs/ 下的升级复核清单。
  */
-import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync, renameSync, statSync, readdirSync, unlinkSync, openSync, readSync, fstatSync, closeSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, appendFileSync, existsSync, renameSync, statSync, lstatSync, readdirSync, unlinkSync, openSync, readSync, fstatSync, closeSync, copyFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve as resolvePath, isAbsolute, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, createHash } from "node:crypto";
 /* [v0.14.0 P0 根治] 原静态裸名 import 两个宿主 peer:
@@ -222,6 +225,9 @@ import { detectHostShape, modelListMethod, buildView, installViewCompat, release
 /* 回执渲染与测试共用一份真代码(见 composed-render.mjs 顶部说明: 旧形态的"同构副本"
  * 会漂移 —— 改 host 不改副本, 测试全绿而真 render 已坏)。 */
 import { renderComposed } from "./composed-render.mjs";
+/* [作用域裁决] 宿主与脚本共用的集合组合层 + 裁决规划(previewFace 的面组合 / gateSvc.rule 的按作用域落键;
+ * 脚本 scripts/config-revise.mjs 的 roleFace 与 rule 子命令调同一份 ⇒ 结构上不分叉。见 face-core.mjs 顶部说明)。 */
+import { PREVIEW_GATE_PENDING_LIST_MAX, composeRoleFaces, allowKeyScope, hasRuling, lastRuling, appendRuling, planScopedRuling, withSplitRulings, scopedRulings } from "./face-core.mjs";
 
 /* tools = 全局单例服务(在插件根取一次): restrict/view 在**服务**上, 作用域由
  * createScope(agent.ctx, agent) 构造; agent.ctx.get("tools") 可能撞 scope 隔离
@@ -234,6 +240,9 @@ let ROOT_CTX = null;            /* apply 时留存: snapshot 临时 scope 与 ag
  * 走不到(实测: 降级日志为零)。PEER_KEY = 本次 apply 用的锚点键。 */
 let PEER_KEY = null;
 const peersReady = () => !!PEER_KEY && !!getPeers(PEER_KEY);
+/* 本次 apply 识别到的宿主 dsh-tools 安装布局(嵌套 / 同级)与版本, 供 status() 只读带出;
+ * 按锚点键派生, 与 PEER_KEY 同生同灭(降级 ⇒ null)。 */
+let PEER_LAYOUT = null;
 /* [v0.14.0 P0] createScope 同签名 wrapper: peer 解析后转发到宿主那一份。
  * 6 处调用点零改动 —— 签名与返回形状不变, 只换实现来源。 */
 function createScope(ctx, key, options) {
@@ -411,8 +420,10 @@ const CAP_TTL_MS = 60_000;
  *     ★ 它是**只读**诊断工具(自身不受所报闸门约束)且**不在 baseline_deny** ⇒ 加它零治理风险。
  *
  * ★★ [v0.19.1] 内置表**只含出厂 DSH 自带工具 + dtg 自有工具**(describe_tools / explain_gate /
- *   dispatch_composed)。逐个工具名对出厂包(@deepseek-ai/dsh 0.2.3-alpha.3 的
- *   node_modules/@deepseek-ai/dsh-tool-* 源码里的 defineTool name)核实后, 清出:
+ *   dispatch_composed)。逐个工具名对出厂包(@deepseek-ai/dsh 的
+ *   node_modules/@deepseek-ai/dsh-tool-* 源码里的 defineTool name)核实后, 清出
+ *   (对 0.2.3-alpha.4 复核: alpha.3 的出厂工具名在 alpha.4 逐件仍在, 本表无需改; alpha.4 另新增一件**条件注册**的
+ *    change_host —— dsh-tool-environment, 仅宿主 config.allowHostSwitch 开启时注册; 首见由新工具闸门按 pending 处理):
  *     · literature / literature-lead: 15 个本机 MCP 名(mcp__research-tools__ ×12、mcp__zotero__ ×3)
  *       —— 装了对应 MCP server 的机器可在 config.capabilities 里加回(存在则整体覆盖本表);
  *     · 全部标签: working_directory —— 宿主自 v0.2.2-rc.3 已移除该工具
@@ -1216,7 +1227,7 @@ function installDefinitionsWrap(tools = TOOLS, state = CTX_STATE) {
 		try { const probe = tools[target](undefined, undefined); if (!Array.isArray(probe)) probeNote = "自检入参返回非数组(包装仍有效)"; }
 		catch (e) {
 			const msg = String((e && e.message) || e).slice(0, 60);
-			probeNote = state.hostShape === HOST_SHAPE.ALPHA3
+			probeNote = state.hostShape === HOST_SHAPE.ROOT_REGISTRY
 				/* alpha.3: getAll 需要"已选定的根注册表"; 未选定时报 TOOL_REGISTRY_UNAVAILABLE 是正常中间态 */
 				? `自检入参不被该宿主接受(${msg}); 包装仍有效(alpha.3 的 getAll 需已选定根注册表, 选定后即生效)`
 				: `自检入参不被该宿主接受(${msg}); 包装仍有效`;
@@ -1976,7 +1987,7 @@ const PKG_VERSION = (() => { try { return JSON.parse(readFileSync(new URL("./pac
  * ★ 生产是源仓直跑(软链到仓工作树)⇒ 盘上代码随时可能比内存新 ⇒ 这正是要提示的。
  * ★ 加载时算一次(那时读的就是盘上) ⇒ 与之后 status 时重算的盘上指纹比对。
  *   同版本 hotfix 也能测出(版本号测不出) ⇒ 比版本号判据准。 */
-const HOST_CODE_FILES = ["host.v2.mjs", "host-compat.mjs", "composed-render.mjs", "prompt-slim.mjs", "role-briefs.mjs", "peer-resolver.mjs"];
+const HOST_CODE_FILES = ["host.v2.mjs", "host-compat.mjs", "composed-render.mjs", "face-core.mjs", "prompt-slim.mjs", "role-briefs.mjs", "peer-resolver.mjs"];
 function hostCodeFingerprint() {
 	try {
 		const h = createHash("sha256");
@@ -2013,7 +2024,8 @@ function codeStale() {
  *     静默不一致(宿主没重启却看不出来)。探针 probe-panel-version 断言两处一致。 */
 /* [v0.19.2] 能力位增 config_safety(面板保存加固: status.hash / save 的 expectHash·confirmProtected·preview 与拒存 reason) 与 overview(插件总览页)。
  * 两端一致性由 smoke-readme-facts 断言(client.js 的 CLIENT_APIS 同步); 面板只按能力位判「宿主是否支持加固流程」, 不比版本号。 */
-const CLIENT_APIS_SUPPORTED = ["ctx_gate", "ctx_role", "cap_tags", "text_override", "config_safety", "overview"];
+/* [作用域裁决] 能力位增 scoped_rule(按作用域裁决: status().lock.scoped / gateSvc.rule 的 opts.scope·opts.preset 与 rulings 凭据回传)。 */
+const CLIENT_APIS_SUPPORTED = ["ctx_gate", "ctx_role", "cap_tags", "text_override", "config_safety", "overview", "scoped_rule"];
 
 function log(msg) { console.log(`[${NAME}] ${msg}`); }
 function warn(msg) { console.warn(`[${NAME}] ${msg}`); }
@@ -2155,6 +2167,20 @@ function reportMainGateInvalid(mg, where) {
  *   forced  = preset-scoped, restrict 不可达(面板灰显, 无法关闭)
  * 失效名(配置在/运行时无)不删不降级——保留可见性与未来重装复效(便于来源恢复后自动生效)。 */
 function emptyLock(anchorPending = false) { return { version: 1, autoDenyNew: true, updatedAt: new Date().toISOString(), tools: {}, ...(anchorPending ? { anchorPending: true } : {}) }; }
+/* [作用域裁决] rulings 形态非法(非数组 / 元素非对象)⇒ 读侧忽略并告警一次(不抛、不改写): 凭据判定(face-core.hasRuling / scopedRulings)一律当没有裁决。 */
+const BAD_RULINGS_WARNED = new Set();
+function warnBadRulings(tools) {
+	if (!tools || typeof tools !== "object") return;
+	for (const [name, e] of Object.entries(tools)) {
+		if (!e || typeof e !== "object" || !("rulings" in e)) continue;
+		const kind = !Array.isArray(e.rulings) ? "非数组" : e.rulings.some((r) => !r || typeof r !== "object" || Array.isArray(r)) ? "含非对象元素" : "";
+		if (!kind) continue;
+		const sig = `${name}|${kind}`;
+		if (BAD_RULINGS_WARNED.has(sig)) continue;
+		BAD_RULINGS_WARNED.add(sig);
+		warn(`lock 条目 ${name} 的 rulings 形态非法(${kind}): 已忽略(读侧不改写 lock)`);
+	}
+}
 function readLock() {
 	try {
 		if (!existsSync(LOCK_PATH())) return emptyLock();
@@ -2167,6 +2193,7 @@ function readLock() {
 			audit({ ts: new Date().toISOString(), ev: "lock-corrupt", mode: "anchor-pending" });
 			return emptyLock(true);
 		}
+		warnBadRulings(l.tools);
 		return { version: 1, autoDenyNew: l.autoDenyNew !== false, updatedAt: l.updatedAt || "", tools: l.tools };
 	} catch (e) {
 		warn("lock 读取失败(锚定重建: 新名按 pending 拦截): " + String((e && e.message) || e));
@@ -2188,7 +2215,12 @@ function writeLock(lock, lockPath = null) {
 		mkdirSync(dirname(p), { recursive: true });
 		delete lock.anchorPending; /* 锚定标记不落盘 */
 		atomicWrite(p, JSON.stringify(lock, null, 1));
-	} catch (e) { warn("lock 写入失败(闸门降级为内存态): " + String((e && e.message) || e)); }
+		return { ok: true, err: null };
+	} catch (e) {
+		const err = String((e && e.message) || e);
+		warn("lock 写入失败(闸门降级为内存态): " + err);
+		return { ok: false, err };   /* [作用域裁决] 需要写 lock 的通道(按作用域裁决 / 拆分补凭据)据此判成败; 其余调用方沿用「失败只告警」 */
+	}
 }
 
 /**
@@ -2998,7 +3030,7 @@ function pendingDeny(lock, cfg) {
  *
  * 合成公式(docs/preset-policy.md §3.3):
  *   deny = (baseline_deny ∪ pending ∪ preset_extra_deny[p])
- *            ∖ preset_allow[p]          ← 存量: 子代侧豁免(语义不变)
+ *            ∖ (preset_allow[p] ∪ preset_extra_allow[p])   ← 存量豁免(语义不变) + 角色专属豁免(按作用域裁决的落键, 不参与主会话回落)
  *            ∪ preset_extra_deny[p]      ← 存量: 无条件叠加(豁免权无效, 位置不变)
  *            ∪ preset_rules[p].deny      ← 新增: 显式禁用(无豁免, 最强者胜)
  *
@@ -3016,7 +3048,11 @@ function effectiveDeny(cfg, preset, lock, rules = null) {
 	const base = Array.isArray(cfg?.baseline_deny) ? cfg.baseline_deny : DEFAULT_BASELINE;
 	/* [v0.18.0] 手写配置的值不一定是数组: 非数组按空处理。此前 new Set(数字/对象) 会抛错, 把子代裁剪整段打进
 	 * gateChild 的 fail-open catch(baseline 一起失效, 只留一条 gate-error 台账)—— 面板写入的恒为数组, 这里兜的是手写配置。 */
-	const exempt = new Set(Array.isArray(cfg?.preset_allow?.[preset]) ? cfg.preset_allow[preset] : []);
+	/* 豁免 = 共用键 preset_allow[p] ∪ 角色专属键 preset_extra_allow[p](后者只作用于子代, 主会话正面清单的回落不读它)。 */
+	const exempt = new Set([
+		...(Array.isArray(cfg?.preset_allow?.[preset]) ? cfg.preset_allow[preset] : []),
+		...(Array.isArray(cfg?.preset_extra_allow?.[preset]) ? cfg.preset_extra_allow[preset] : []),
+	]);
 	/* [v0.18.0·第六轮] 豁免集的减法按宿主裸名口径比较(与派生侧 bareContextName 的 trim 同义): 手写「section: foo 」与「section:foo」同一条,
 	 * 若按原字符串 Set.has, 这种写法的放行会落空(面板按同口径显示「角色放行」而宿主照裁)。非前缀条目的裸名为空串 ⇒ 不进 exemptBare ⇒ 仍按原样比较。 */
 	const exemptBare = new Set([...exempt].map(bareContextKey).filter(Boolean));
@@ -3293,7 +3329,7 @@ function selfProtectedHits(cfg, knownByPreset = null) {
 	for (const n of mainDeny) if (PROTECTED_SELF.has(n) && (!globalKnown || globalKnown.has(n))) push(selfHit, n, "main_deny", null);
 	const presets = new Set([
 		...Object.keys(obj(cfg.main_preset_allow)), ...Object.keys(obj(cfg.main_preset_extra_deny)),
-		...Object.keys(obj(cfg.preset_allow)), ...Object.keys(obj(cfg.preset_extra_deny)), ...Object.keys(obj(cfg.preset_rules)),
+		...Object.keys(obj(cfg.preset_allow)), ...Object.keys(obj(cfg.preset_extra_allow)), ...Object.keys(obj(cfg.preset_extra_deny)), ...Object.keys(obj(cfg.preset_rules)),
 	]);
 	for (const p of presets) {
 		if (p === "_note") continue;   /* config.default.json 的说明键不是 preset */
@@ -3420,8 +3456,23 @@ function splitUnsplitOp(kind, preset, opts) {
 			if (!bk.ok) return saveRejected("backup-failed", `${bk.error}(备份目录 ${CONFIG_BACKUP_DIR()})`, { who, currentHash: st.hash });
 			backup = bk.backup;
 		}
+		/* [作用域裁决] 拆分把 preset_allow[p] 里的 pending 件一并复制进 main_preset_allow[p](此后经它对主会话@p 可见)⇒ 先给它们补凭据(via:"split")。
+		 * 先 lock 后配置: 凭据闲置无害; 反序会留下「有豁免、无凭据」。没有要补的 ⇒ 不碰 lock; 配置写失败 ⇒ 回滚 lock。 */
+		let lock0 = null;
+		if (who === "split") {
+			const cur0 = readLock();
+			const planned = withSplitRulings(cur, cur0, p);
+			if (planned !== cur0) {
+				const wl = writeLock({ ...planned });
+				if (!wl.ok) return saveRejected("lock-write-failed", `拆分所需的裁决凭据写入失败: ${wl.err}(配置未写)`, { who, currentHash: st.hash });
+				lock0 = cur0;
+			}
+		}
 		const out = JSON.stringify({ _note: cur._note, ...next }, null, 1);   /* 与加固前的落盘形态逐字一致 */
-		atomicWrite(CFG_PATH(), out);
+		try { atomicWrite(CFG_PATH(), out); } catch (e) {
+			if (lock0) writeLock({ ...lock0 });
+			return saveRejected("config-write-failed", `${String((e && e.message) || e)}${lock0 ? "(lock 凭据已回滚)" : ""}`, { who, currentHash: st.hash });
+		}
 		const newHash = configHash(Buffer.from(out, "utf8"));
 		const keys = ["main_preset_allow"];
 		try { audit({ ts: new Date().toISOString(), ev: "config-saved", severity: "info", who, preset: p, keys, changed: true, beforeHash: st.hash, afterHash: newHash, backup, expanded, expandedConfirmed: expanded.length ? true : null, ...(exp.partial ? { expandedPartial: true } : {}), normalized: [], counts }); } catch { /* noop */ }
@@ -3499,7 +3550,7 @@ function mainProtectedInvisible(cfg, knownByPreset = null) {
 	for (const n of mainDeny) if (PROTECTED_MAIN.has(n) && (!globalKnown || globalKnown.has(n))) push(n, "main_deny", null);
 	const presets = new Set([
 		...Object.keys(obj(cfg.main_preset_allow)), ...Object.keys(obj(cfg.main_preset_extra_deny)),
-		...Object.keys(obj(cfg.preset_allow)), ...Object.keys(obj(cfg.preset_extra_deny)), ...Object.keys(obj(cfg.preset_rules)),
+		...Object.keys(obj(cfg.preset_allow)), ...Object.keys(obj(cfg.preset_extra_allow)), ...Object.keys(obj(cfg.preset_extra_deny)), ...Object.keys(obj(cfg.preset_rules)),
 	]);
 	for (const p of presets) {
 		if (p === "_note") continue;   /* config.default.json 的说明键不是 preset */
@@ -4545,11 +4596,18 @@ const SAVE_REASON = Object.freeze({
 	"backup-failed": "落盘前备份失败, 未保存(不写没有备份的配置)",
 	"config-corrupt": "配置文件损坏, 未保存",
 	"invalid": "配置内容非法, 未保存",
+	/* [作用域裁决] 按作用域裁决(gateSvc.rule 带 opts.preset)专用的拒存原因, 顺序同裁决步骤 */
+	"ruling-unsupported": "该作用域对这次裁决无动作可做(默认已可见 / 默认已不可见 / 没有可写的键), 未写入",
+	"expanded-unconfirmed": "放行会让该作用域的工具面扩大且未经确认, 未写入",
+	"scope-not-pure": "裁决会波及目标作用域以外的工具面, 未写入",
+	"lock-write-failed": "裁决凭据(lock)写入失败, 未写入",
+	"config-write-failed": "配置写入失败(已回滚), 未写入",
+	"verify-failed": "落盘后读回复算与规划不符(已回滚), 未写入",
 });
 /** rule 可写的目标键(「裁决」只动这一个键; 其余键原样保留)。 */
 const RULE_TARGETS = Object.freeze({ baseline_deny: "子代负面名单(所有 depth>0)", main_deny: "主会话显式裁剪名单(depth0)" });
 /** 配置文件顶层 _note 的缺省值(文件缺失 / 盘上无 _note 且草稿未给时使用; 盘上已有则**保留现值**)。 */
-const CONFIG_NOTE_DEFAULT = "子代理工具面负面清单(dsh-depth-tool-gate)。baseline=depth>0 全裁; preset_allow=按 preset 豁免; preset_extra_deny=按 preset 加裁; main_deny=depth0 主会话显式裁(官方核心工具可裁, 保存时提醒与确认, 要禁用建议另开 preset; dtg 自注册工具在无 keep-only 清单的主会话硬保护不可裁); autoDenyNew=lock 新见工具默认拦截; capabilities=能力标签表(dispatch_composed 动态面, 存在则整体覆盖内置, 删键恢复内置)。[v0.17.0] 名单里的 section:<段名>/context:<上下文名> 条目=裁系统提示段(作废声明)/动态上下文(直接过滤); 不带前缀的自有层工具名(如 cua_run_code)=定义不可见+调用被拒。面板保存前预览确认、自动备份并记台账; 保存即生效(仅之后创建的 agent)。preset_rules=每 preset 专属配置(见 docs/preset-policy.md §3.3)。tool_text_override=工具文案覆盖: 只替换发给模型的工具说明/参数说明(description)文本, 不改任何结构字段; 缺省或为空=完全不介入(见 docs/tool-text-override.md)。main_gate=主会话闸门三态: 键缺省=沿用旧行为(有配置文件即治理主会话); true=治理; false=主会话闸门跳过(子代理治理照常); 新装默认治理主会话: 安装本插件即希望治理与管控; 面板可显式改 true/false; 此缺省只影响全新安装(配置文件不存在的首启), 已有配置文件里的 main_gate 原样保留。";
+const CONFIG_NOTE_DEFAULT = "子代理工具面负面清单(dsh-depth-tool-gate)。baseline=depth>0 全裁; preset_allow=按 preset 豁免; preset_extra_allow=子代按角色专属豁免(不参与主会话回落); preset_extra_deny=按 preset 加裁; main_deny=depth0 主会话显式裁(官方核心工具可裁, 保存时提醒与确认, 要禁用建议另开 preset; dtg 自注册工具在无 keep-only 清单的主会话硬保护不可裁); autoDenyNew=lock 新见工具默认拦截; capabilities=能力标签表(dispatch_composed 动态面, 存在则整体覆盖内置, 删键恢复内置)。[v0.17.0] 名单里的 section:<段名>/context:<上下文名> 条目=裁系统提示段(作废声明)/动态上下文(直接过滤); 不带前缀的自有层工具名(如 cua_run_code)=定义不可见+调用被拒。面板保存前预览确认、自动备份并记台账; 保存即生效(仅之后创建的 agent)。preset_rules=每 preset 专属配置(见 docs/preset-policy.md §3.3)。tool_text_override=工具文案覆盖: 只替换发给模型的工具说明/参数说明(description)文本, 不改任何结构字段; 缺省或为空=完全不介入(见 docs/tool-text-override.md)。main_gate=主会话闸门三态: 键缺省=沿用旧行为(有配置文件即治理主会话); true=治理; false=主会话闸门跳过(子代理治理照常); 新装默认治理主会话: 安装本插件即希望治理与管控; 面板可显式改 true/false; 此缺省只影响全新安装(配置文件不存在的首启), 已有配置文件里的 main_gate 原样保留。";
 /** 配置原文的 hash(sha256 前 CONFIG_HASH_LEN 位; 入参为 Buffer / 字符串 / 空皆可)。 */
 function configHash(buf) {
 	return createHash("sha256").update(Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf ?? ""), "utf8")).digest("hex").slice(0, CONFIG_HASH_LEN);
@@ -4657,36 +4715,53 @@ const PREVIEW_TAKES_EFFECT_TEXT = "新建会话/子代理即时; 运行中会话
 /** preview_gate 仿真的两个角色(组装型子代的面按派单时的 cap 另算, 不在此仿真)。 */
 const PREVIEW_ROLES = Object.freeze({ main: "主会话", child: "子代" });
 /** [v0.19.2·用户裁决] save 的「自身面扩张」清单要复算的 preset 来源键(两份配置里出现过的 preset ∪ 影子名单 ∪ 无 preset 主会话 "")。 */
-const EXPANSION_PRESET_KEYS = Object.freeze(["preset_allow", "preset_extra_deny", "main_preset_allow", "main_preset_extra_deny", "preset_rules"]);
+const EXPANSION_PRESET_KEYS = Object.freeze(["preset_allow", "preset_extra_allow", "preset_extra_deny", "main_preset_allow", "main_preset_extra_deny", "preset_rules"]);
 /** 档位的处置要求(与《配置修订规范》tier 表一致)。 */
 const PREVIEW_TIER_NOTE = Object.freeze({ reject: "不得写入; 改候选", high: "须独立审查; 自身面扩张一律用户确认", normal: "自检 + 用户确认; 用户可要求审查" });
 /** save / preview_gate 载荷里不参与面计算的控制键(浅合并后剔除)。 */
 const SAVE_CONTROL_KEYS = Object.freeze(["expectHash", "confirmProtected", "preview"]);
 /** draft 把 lock 的 pending 件**新**放进了哪些 allow 类键(= 绕过新工具闸门; 脚本通道拒绝, 这里如实列出):
- *  preset_allow[p] / main_preset_allow[p] / preset_rules[p].allow。已在盘上该键里的不重复报。 */
-function previewPendingBypass(cur, draft, lock) {
+ *  preset_allow[p] / main_preset_allow[p] / preset_rules[p].allow / preset_extra_allow[p]。已在盘上该键里的不重复报。
+ *  [作用域裁决] 其中**有现行裁决凭据**的(经裁决通道写入: 按作用域放行 / 保存补凭 / 拆分补凭)不算绕过 ⇒ 归 ruledPlacements; 判定走 face-core 的
+ *  allowKeyScope / hasRuling(与脚本同一份判据)。 */
+function previewNewPlacements(cur, draft, lock) {
 	const tools = (lock && lock.tools && typeof lock.tools === "object") ? lock.tools : {};
 	const pending = new Set(Object.entries(tools).filter(([, r]) => r && r.state === "pending").map(([n]) => n));
 	const out = [];
 	if (!pending.size) return out;
-	const put = (key, before, list) => {
+	const presetOfKey = new Map();   /* 键 → preset(凭据判定的三元组要它) */
+	const put = (key, preset, before, list) => {
+		presetOfKey.set(key, preset);
 		const old = Array.isArray(before) ? before : [];
 		for (const n of (Array.isArray(list) ? list : [])) if (pending.has(n) && !old.includes(n)) out.push({ key, name: n });
 	};
 	const recOf = (o, k) => (o && typeof o === "object" && !Array.isArray(o) && o[k] && typeof o[k] === "object" && !Array.isArray(o[k])) ? o[k] : null;
-	for (const key of ["preset_allow", "main_preset_allow"]) {
+	for (const key of ["preset_allow", "main_preset_allow", "preset_extra_allow"]) {
 		const m = recOf(draft, key);
 		if (!m) continue;
-		for (const [p, list] of Object.entries(m)) { const old = recOf(cur, key); put(`${key}[${p}]`, old ? old[p] : null, list); }
+		for (const [p, list] of Object.entries(m)) { const old = recOf(cur, key); put(`${key}[${p}]`, p, old ? old[p] : null, list); }
 	}
 	const pr = recOf(draft, "preset_rules");
 	if (pr) {
 		for (const [p, rec] of Object.entries(pr)) {
 			const oldRec = recOf(recOf(cur, "preset_rules"), p);
-			put(`preset_rules[${p}].allow`, oldRec ? oldRec.allow : null, (rec && typeof rec === "object" && !Array.isArray(rec)) ? rec.allow : null);
+			put(`preset_rules[${p}].allow`, p, oldRec ? oldRec.allow : null, (rec && typeof rec === "object" && !Array.isArray(rec)) ? rec.allow : null);
 		}
 	}
-	return out;
+	/* 凭据判定: 同一 (作用域, preset, 键) 三元组末条为 allow ⇒ 这一格已经裁决过 */
+	return out.map((x) => {
+		const scope = allowKeyScope(x.key), preset = presetOfKey.get(x.key);
+		const entry = tools[x.name];
+		return { ...x, scope, preset, ruled: hasRuling(entry, scope, preset, x.key), ruling: scope ? lastRuling(entry, scope, preset, x.key) : null };
+	});
+}
+function previewPendingBypass(cur, draft, lock) {
+	return previewNewPlacements(cur, draft, lock).filter((x) => !x.ruled).map(({ key, name }) => ({ key, name }));
+}
+/** [作用域裁决] 本次新放进**且带现行凭据**的 pending 落点(已经裁决过的放行, 只告知): [{ name, key, by: { scope, preset, via, at } }]。 */
+function previewRuledPlacements(cur, draft, lock) {
+	return previewNewPlacements(cur, draft, lock).filter((x) => x.ruled)
+		.map((x) => ({ name: x.name, key: x.key, by: { scope: x.scope, preset: x.preset, via: x.ruling?.via ?? "", at: x.ruling?.at ?? "" } }));
 }
 /** 闸门早退的镜像: enabled=false ⇒ 主会话与子代都不裁; main_gate=false ⇒ 只有主会话不裁。 */
 function faceGateOff(cfg, role) {
@@ -4744,6 +4819,217 @@ function faceExpansion(cur, next) {
 	}
 	return { expanded, partial };
 }
+/* ── [草稿入参] preview_gate 的 draftPath: 读 plan --draft-out 落盘的草稿文件(「评估 → 仿真」之间的草稿此前靠模型手工原样抄进工具调用, 既耗上下文又可能抄错) ── */
+/**
+ * [作用域裁决] 按作用域裁决 pending 件的写盘链(gateSvc.rule 在 opts.preset 非空时转入; 与 save / rule 同一批保护 / CAS / 备份 / 台账,
+ * 不成为绕过保护的旁门):
+ *   ① 现状与 CAS(expectHash), 配置损坏 ⇒ 拒 → ② 规划(face-core.planScopedRuling; 制式 / 回落 / 可见集由本文件的取值链算出)
+ *   → ③ 保护(与 save 同一组: contextProtectedHits / selfProtectedDiff / protectedDiff; 禁用型软命中须 opts.confirmProtected)
+ *   → ④ 作用域纯度自检(composeRoleFaces 复算: 目标作用域恰 ±N, 另一角色与其它 preset 逐件不变)
+ *   → ⑤ 扩张确认(放行型须 opts.confirmExpanded) → ⑥ 备份配置与 lock → ⑦ 落盘 → ⑧ 读回复算 → ⑨ 台账。
+ *   ⑦ 的顺序: 记录型只写 lock; 禁用型先配置后 lock(现状顺序); 放行型**先 lock(凭据追加, state 不变)后配置** —— 中途崩溃只会多一条闲置凭据
+ *   (子代仍被拦, fail-closed); 反序会留下「有豁免、无凭据」(违反凭据不变量, 此后任何 plan 都报 4)。配置写失败 ⇒ 回滚 lock 并拒。
+ * 失败一律经 saveRejected(记 config-save-rejected); 成功记 lock-scoped-rule(落了配置键时另记 config-saved)。
+ *   state 恒保持 pending: 带 preset 范围的裁决只改配置名单与凭据, 不改「子代 × 全局」的裁决状态(那是现状 rule 的职责)。
+ * @param {string[]} list     工具名(已去重)
+ * @param {"allow"|"deny"} action
+ * @param {{scope?: string, preset: string, expectHash?: string, confirmProtected?: boolean, confirmExpanded?: boolean}} opts
+ * @returns {{ok:true, ruled:number, action, scope, preset, decision, key, splitFirst, materializeFirst, state, beforeHash, afterHash, backup, warnings, placements, notes?}
+ *          | {ok:false, reason:string, error:string, currentHash?: string|null, warnings?: object, mainHit?: object[], selfHit?: object[]}}
+ */
+function scopedRule(list, action, opts) {
+	const o = (opts && typeof opts === "object") ? opts : {};
+	const scope = o.scope === "main" ? "main" : "child";   /* 缺省 child */
+	const X = String(o.preset ?? "").trim();
+	const meta = { who: "rule", names: list, scope, preset: X };
+	const label = `${PREVIEW_ROLES[scope]}@${X}`;
+	const other = scope === "main" ? "child" : "main";
+	const sameNames = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+	try {
+		/* ① 现状与 CAS(与 rule 的 deny 分支同款) */
+		const st = readConfigState();
+		if (o.expectHash !== undefined && o.expectHash !== null && o.expectHash !== "") {
+			if (typeof o.expectHash !== "string" || o.expectHash !== st.hash) {
+				return saveRejected("config-changed", `expectHash=${String(o.expectHash).slice(0, 32)} ≠ 磁盘现状 ${st.hash === null ? "(文件缺失)" : st.hash}`, { ...meta, currentHash: st.hash });
+			}
+		}
+		if (st.corrupt === true) {   /* 写法区别于 rule() 的同款判定: 探针 M-R4 只钉 rule 通道那一处 */
+			readConfig();   /* 触发节流内的 config-corrupt 告警与台账 */
+			return saveRejected("config-corrupt", "无法在完整配置上按作用域裁决(本通道无草稿可重建); 请先用面板保存重建或修复 JSON", { ...meta, currentHash: st.hash });
+		}
+	let cur = st.raw;
+		if (!cur) { try { cur = buildDefaultConfig(); } catch { cur = {}; } }   /* 文件缺失: 以包内默认模板为首建底稿(与 rule 同源) */
+		const lock0 = readLock();
+		/* ② 规划: 制式 / 回落由取值链算出; 可见集把待裁决件一并算作在册(两侧同口径) */
+		const rulesRes = resolvePresetRules(cur, X);
+		const strictFace = Array.isArray((rulesRes.ok ? rulesRes : null)?.allow);
+		const { allowCfg, allowFallback } = resolveMainAllow(cur, X);
+		const mainStyle = (strictFace || allowCfg) ? "keep-only" : "deny";
+		const extraFallback = !Array.isArray(cur.main_preset_extra_deny?.[X]) && Array.isArray(cur.preset_extra_deny?.[X]);
+		const known = [...new Set([...((gateSvc.previewFace(X, { cfg: cur, lock: lock0 }).rows) || []).map((r) => r.name), ...list])].sort();
+		const faceOf = (cfg, lock, role) => (faceGateOff(cfg, role) ? new Set(known) : new Set((gateSvc.previewFace(X, { cfg, lock, known }).rows || []).filter((r) => r[role] === "keep").map((r) => r.name)));
+		const visibleNow = { main: faceOf(cur, lock0, "main"), child: faceOf(cur, lock0, "child") };
+		const plan = planScopedRuling({ cfg: cur, lock: lock0, names: list, scope, preset: X, action, mainStyle, mainAllowFallback: allowFallback, extraFallback, strictFace, visibleNow, via: "panel", at: new Date().toISOString() });
+		if (!plan.ok) return saveRejected("ruling-unsupported", plan.error, { ...meta, currentHash: st.hash });
+		const nextCfg = plan.nextCfg;
+		const cfgWrite = JSON.stringify(nextCfg) !== JSON.stringify(cur);
+		/* ③ 保护(与 save 同一组检查) */
+		const ctxHits = contextProtectedHits(nextCfg);
+		if (ctxHits.length) {
+			try { audit({ ts: new Date().toISOString(), ev: "context-rule-protected", severity: "warn", scope: "rule", names: ctxHits }); } catch { /* noop */ }
+			return saveRejected("invalid", `上下文名单命中核心保护集(不可裁: ${PROTECTED_CONTEXT.join(", ")}), 已拒绝写入(未落盘): ${ctxHits.join(", ")}`, { ...meta, currentHash: st.hash, field: "context_rules", names: ctxHits });
+		}
+		const knownMain = mainKnownSets();
+		const sd = selfProtectedDiff(cur, nextCfg, knownMain);
+		if (sd.selfHit.length) {
+			return saveRejected("self-protected", `${[...new Set(sd.selfHit.map((h) => h.name))].join(",")} 是 dtg 自注册工具(硬保护, 不可裁)${gateOffSelfProtectNote(nextCfg)}`, { ...meta, names: sd.selfHit.map((h) => h.name), currentHash: st.hash, selfHit: sd.selfHit });
+		}
+		const pd = protectedDiff(cur, nextCfg, knownMain);
+		const warnings = {};
+		if (sd.selfHitExisting.length) warnings.selfHitExisting = selfHitExistingLines(sd.selfHitExisting);
+		if (pd.protectedExisting.length) warnings.protectedExisting = pd.protectedExisting.map((h) => h.line);
+		if (pd.mainHit.length) {
+			warnings.protected = pd.mainHit.map((h) => h.line);
+			if (o.confirmProtected !== true) {
+				return saveRejected("protected-unconfirmed", `${pd.mainHit.map((h) => h.name).join(",")} 将对主会话不可见; 请确认后带 confirmProtected:true 重试, 或改候选(${PROTECTED_MAIN_HINT})`, { ...meta, names: pd.mainHit.map((h) => h.name), currentHash: st.hash, warnings, mainHit: pd.mainHit });
+			}
+		}
+		/* ④ 作用域纯度自检: 目标作用域恰为「放行 +N / 禁用 −(可见的那部分)」, 另一角色与其它 preset 逐件不变 */
+		const after = { main: faceOf(nextCfg, lock0, "main"), child: faceOf(nextCfg, lock0, "child") };
+		const diff = (a, b) => ({ added: [...b].filter((n) => !a.has(n)).sort(), removed: [...a].filter((n) => !b.has(n)).sort() });
+		const mine = diff(visibleNow[scope], after[scope]);
+		const theirs = diff(visibleNow[other], after[other]);
+		const wantAdd = action === "allow" ? [...list].sort() : [];
+		const wantRemove = action === "deny" ? list.filter((n) => visibleNow[scope].has(n)).sort() : [];
+		const stray = [];
+		for (const q of expansionPresets(cur, nextCfg, [X, ""])) {
+			if (q === X) continue;
+			const fr = faceRoleDiff(cur, nextCfg, q, lock0);
+			if (!fr.ok) continue;
+			for (const role of Object.keys(PREVIEW_ROLES)) if (fr.roles[role].added.length || fr.roles[role].removed.length) stray.push({ role, preset: q, added: fr.roles[role].added, removed: fr.roles[role].removed });
+		}
+		const pure = !theirs.added.length && !theirs.removed.length && !stray.length && sameNames(mine.added, wantAdd) && sameNames(mine.removed, wantRemove);
+		if (!pure) {
+			const hint = action === "allow" && !mine.added.length ? `; ${label} 放行后仍不可见(该 preset 可能处于访问控制 preset_deny, 或件被加裁点名)` : "";
+			return saveRejected("scope-not-pure", `按作用域裁决未得到预期效果: ${label} 新增可见 [${mine.added.join(",")}] 将不可见 [${mine.removed.join(",")}]; ${PREVIEW_ROLES[other]}@${X} 新增 [${theirs.added.join(",")}] 将不可见 [${theirs.removed.join(",")}]; 其它会话类型变化 ${stray.length} 处${hint}`, { ...meta, currentHash: st.hash, actual: { target: mine, other: theirs, stray } });
+		}
+		/* ⑤ 扩张确认: 放行型是自身面扩张 ⇒ 须用户当轮确认(面板确认框带 confirmExpanded:true) */
+		if (action === "allow" && o.confirmExpanded !== true) {
+			return saveRejected("expanded-unconfirmed", `放行会让 ${label} 的工具面扩大(新增可见: ${list.join(",")}); 请确认后带 confirmExpanded:true 重试`, { ...meta, currentHash: st.hash, expanded: [{ role: scope, preset: X, added: [...list] }] });
+		}
+		/* ⑥ 备份: 配置(要写配置且文件在)+ lock(文件在; 裁决会追加凭据) */
+		mkdirSync(profileDir(), { recursive: true });
+		let backup = null;
+		if (cfgWrite && st.exists) {
+			const bk = backupConfigFile(st.buf);
+			if (!bk.ok) return saveRejected("backup-failed", `${bk.error}(备份目录 ${CONFIG_BACKUP_DIR()})`, { ...meta, currentHash: st.hash });
+			backup = bk.backup;
+		}
+		const lockFile = LOCK_PATH(), lockExisted = existsSync(lockFile), lockRaw = lockExisted ? readFileSync(lockFile) : null;   /* 回滚按写前原文字节还原 */
+		let lockBackup = null;
+		if (lockExisted) {
+			try {
+				lockBackup = `${lockFile}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}-scoped-rule`;
+				copyFileSync(lockFile, lockBackup);
+			} catch (e) { return saveRejected("backup-failed", `lock 备份失败: ${String((e && e.message) || e)}`, { ...meta, currentHash: st.hash }); }
+		}
+		/* ⑦ 落盘(记录型只写 lock; 禁用型先配置后 lock; 放行型先 lock 后配置, 配置写失败回滚 lock) */
+		const writeCfg = () => { const out = JSON.stringify({ _note: resolveConfigNote(null, cur), ...nextCfg }, null, 1); atomicWrite(CFG_PATH(), out); return configHash(Buffer.from(out, "utf8")); };
+		const restoreCfg = () => { if (st.exists) atomicWrite(CFG_PATH(), st.buf); else { try { unlinkSync(CFG_PATH()); } catch { /* noop */ } } };
+		const restoreLock = () => { if (lockExisted) atomicWrite(lockFile, lockRaw); else { try { unlinkSync(lockFile); } catch { /* noop */ } } };
+		let newHash = st.hash, cfgWritten = false;
+		try {
+			if (action === "allow" || !cfgWrite) {
+				const wl = writeLock({ ...plan.nextLock });
+				if (!wl.ok) return saveRejected("lock-write-failed", `裁决凭据写入失败: ${wl.err}(配置未写)`, { ...meta, currentHash: st.hash });
+				if (cfgWrite) {
+					try { newHash = writeCfg(); cfgWritten = true; } catch (e) { restoreLock(); return saveRejected("config-write-failed", `${String((e && e.message) || e)}(lock 凭据已回滚)`, { ...meta, currentHash: st.hash }); }
+				}
+			} else {
+				try { newHash = writeCfg(); cfgWritten = true; } catch (e) { return saveRejected("config-write-failed", String((e && e.message) || e), { ...meta, currentHash: st.hash }); }
+				const wl = writeLock({ ...plan.nextLock });
+				if (!wl.ok) warnings.lockWrite = `lock 写入失败(名单已写入, 裁决记录未留; 重发同一裁决可补记): ${wl.err}`;
+			}
+		} catch (e) { return saveRejected("config-write-failed", String((e && e.message) || e), { ...meta, currentHash: st.hash }); }
+		/* ⑧ 读回复算: 落盘后的 (cfg', lock') 须让目标作用域的面与规划一致, 且放行的件都带现行凭据(凭据不变量) */
+		const lock2 = readLock();
+		const cfg2 = readConfigState().raw || {};
+		const afterRead = { main: faceOf(cfg2, lock2, "main"), child: faceOf(cfg2, lock2, "child") };
+		const credOk = action !== "allow" || list.every((n) => hasRuling(lock2.tools?.[n], scope, X, plan.key));
+		const faceOk = sameNames([...afterRead.main].sort(), [...after.main].sort()) && sameNames([...afterRead.child].sort(), [...after.child].sort());
+		if (!credOk || !faceOk) {
+			if (cfgWritten) restoreCfg();
+			restoreLock();
+			return saveRejected("verify-failed", `落盘后读回复算与规划不符(已回滚; 配置与 lock 均未改变): ${label} 实际新增可见 [${diff(visibleNow[scope], afterRead[scope]).added.join(",")}] 将不可见 [${diff(visibleNow[scope], afterRead[scope]).removed.join(",")}]${credOk ? "" : "; 放行件缺现行凭据"}`, { ...meta, currentHash: st.hash });
+		}
+		/* ⑨ 台账 */
+		const ts = new Date().toISOString();
+		try { audit({ ts, ev: "lock-scoped-rule", severity: "info", who: "rule", names: list, scope, preset: X, decision: plan.decision, key: plan.key, ...(plan.splitFirst ? { splitFirst: true } : {}), ...(plan.materializeFirst ? { materializeFirst: true } : {}), expandedConfirmed: action === "allow" ? true : null, stateBefore: "pending", stateAfter: "pending", beforeHash: st.hash, afterHash: newHash, ...(backup ? { backup } : {}), placements: plan.placements }); } catch { /* noop */ }
+		if (cfgWritten) {
+			const changes = configChanges(cur, nextCfg);
+			try { audit({ ts, ev: "config-saved", severity: "info", who: "rule", scope, preset: X, key: plan.key, decision: plan.decision, keys: changes.map((c) => c.key), changed: true, beforeHash: st.hash, afterHash: newHash, backup, protectedConfirmed: pd.mainHit.length ? true : null, protected: pd.mainHit.map((h) => h.name), normalized: [], counts: Object.fromEntries(changes.map((c) => [c.key, { before: c.before, after: c.after }])) }); } catch { /* noop */ }
+		}
+		log(`作用域裁决 ${list.length} 件 → ${action}(${label}; ${plan.key ? `写 ${plan.key}` : "仅记录裁决"})`);
+		return { ok: true, ruled: list.length, action, scope, preset: X, decision: plan.decision, key: plan.key, splitFirst: plan.splitFirst, materializeFirst: plan.materializeFirst, state: "pending", beforeHash: st.hash, afterHash: newHash, backup, placements: plan.placements, ...(Object.keys(warnings).length ? { warnings } : {}), ...(plan.warnings.length ? { notes: plan.warnings } : {}) };
+	} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+}
+/** [草稿入参] 草稿文件上限(与脚本 writeDraftFile 同名同值): 超限先 stat 拒, 不读入内存。 */
+const PREVIEW_DRAFT_MAX_BYTES = 1048576;
+/** [草稿入参] draft-unknown-keys 错误里列出的未知顶层键名上限。 */
+const DRAFT_UNKNOWN_KEYS_SHOWN = 5;
+/** [草稿入参] 草稿允许的顶层键 = 配置键白名单(scripts/config-revise.mjs 的 KEY_SPECS 键集, 顺序同源) ∪ 不落盘的控制键。
+ *  新增配置键时同步三处: 脚本 KEY_SPECS、本常量、config.default.json 的键说明(常量同步守卫锁住两侧逐字相等)。 */
+const DRAFT_TOP_KEYS = Object.freeze([
+	"_note", "enabled", "main_gate", "autoDenyNew", "main_deny", "baseline_deny", "preset_deny", "preset_supplement", "create_goal_shadow_presets",
+	"preset_allow", "preset_extra_allow", "preset_extra_deny", "main_preset_allow", "main_preset_extra_deny", "preset_rules", "tool_text_override", "capabilities",
+	...SAVE_CONTROL_KEYS,
+]);
+/**
+ * [草稿入参] preview_gate 的草稿入参解析(纯读文件系统, 探针可真调):
+ *   draft(内联对象) 与 draftPath(plan --draft-out 产出的草稿文件)二选一; 都不给 = 仿真现状面(现状行为不变)。
+ *   只对 draftPath 从严(模型看得见自己传的内联对象, 看不见文件内容, 工具替它把关), 按固定顺序检查, 任一失败 ⇒ { ok:false, reason, error }:
+ *     draft-conflict(同给) → draft-path-invalid(非空 / 绝对路径 / 常规文件且非符号链接 / 不指向配置·lock·台账自身 / .json)
+ *     → draft-file-missing / draft-file-too-large → draft-file-encoding → draft-file-parse → draft-file-shape → draft-unknown-keys
+ *   内联 draft 只查一条: 给了就必须是普通对象(数组 / 字符串 / 数字 ⇒ draft-inline-invalid; 此前静默当空草稿 ⇒「配了像没配」)。
+ *   错误文本一律不回显文件内容(JSON 解析错误只留位置数字; 未知键只列键名, 至多 DRAFT_UNKNOWN_KEYS_SHOWN 个)。
+ * 成功 ⇒ { ok:true, draft, draftSource }: { kind:"file", path, bytes, sha(文件字节 sha256 前 16 位 = plan 的 draftHash), keys } | { kind:"inline", bytes, keys } | { kind:"none" }。
+ */
+function loadDraftInput({ draft, draftPath } = {}) {
+	const given = (v) => v !== undefined && v !== null;
+	const keysOf = (o) => Object.keys(o).sort();
+	if (given(draft) && given(draftPath)) return { ok: false, reason: "draft-conflict", error: "draft 与 draftPath 只能给一个(两者语义等价, 静默取其一会落入「配了像没配」)" };
+	if (!given(draftPath)) {
+		if (!given(draft)) return { ok: true, draft: {}, draftSource: { kind: "none" } };
+		if (!isPlainObj(draft)) return { ok: false, reason: "draft-inline-invalid", error: `内联 draft 必须是普通对象(顶层键的候选值), 实得 ${Array.isArray(draft) ? "数组" : typeof draft}` };
+		return { ok: true, draft, draftSource: { kind: "inline", bytes: Buffer.byteLength(JSON.stringify(draft), "utf8"), keys: keysOf(draft) } };
+	}
+	if (typeof draftPath !== "string" || !draftPath.trim()) return { ok: false, reason: "draft-path-invalid", error: "draftPath 必须是非空字符串(草稿 JSON 文件的绝对路径)" };
+	const raw = draftPath.trim();
+	if (raw.startsWith("~") || !isAbsolute(raw)) return { ok: false, reason: "draft-path-invalid", error: "draftPath 必须是绝对路径(盘符 / UNC / POSIX 根; 不展开 ~, 不解析相对路径)" };
+	const abs = resolvePath(raw);
+	const norm = (p) => { try { const r = resolvePath(String(p)); return process.platform === "win32" ? r.toLowerCase() : r; } catch { return ""; } };
+	const selfs = [["配置文件", CFG_PATH()], ["lock 文件", LOCK_PATH()], ["台账文件", AUDIT_PATH]];
+	const self = selfs.find(([, p]) => norm(p) && norm(p) === norm(abs));
+	if (self) return { ok: false, reason: "draft-path-invalid", error: `draftPath 不得指向${self[0]}自身` };
+	if (extname(abs).toLowerCase() !== ".json") return { ok: false, reason: "draft-path-invalid", error: "draftPath 的扩展名必须是 .json" };
+	let st;
+	try { st = lstatSync(abs); } catch (e) { return { ok: false, reason: "draft-file-missing", error: `草稿文件不存在或不可访问: ${abs}(${(e && e.code) || "lstat 失败"})` }; }
+	if (!st.isFile() || st.isSymbolicLink()) return { ok: false, reason: "draft-path-invalid", error: "draftPath 必须是常规文件(不接受目录 / 符号链接 / 目录联接)" };
+	if (st.size > PREVIEW_DRAFT_MAX_BYTES) return { ok: false, reason: "draft-file-too-large", error: `草稿文件 ${st.size} 字节, 超过上限 ${PREVIEW_DRAFT_MAX_BYTES} 字节` };
+	let buf;
+	try { buf = readFileSync(abs); } catch (e) { return { ok: false, reason: "draft-file-missing", error: `草稿文件不可读: ${(e && e.code) || "读取失败"}` }; }
+	if (buf.length > PREVIEW_DRAFT_MAX_BYTES) return { ok: false, reason: "draft-file-too-large", error: `草稿文件 ${buf.length} 字节, 超过上限 ${PREVIEW_DRAFT_MAX_BYTES} 字节` };
+	const body = (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) ? buf.subarray(3) : buf;   /* 剥 UTF-8 BOM */
+	let text;
+	try { text = new TextDecoder("utf-8", { fatal: true }).decode(body); } catch { return { ok: false, reason: "draft-file-encoding", error: "草稿文件不是合法的 UTF-8(严格解码失败)" }; }
+	let parsed;
+	try { parsed = JSON.parse(text); } catch (e) { const m = /position (\d+)/.exec(String((e && e.message) || "")); return { ok: false, reason: "draft-file-parse", error: `草稿 JSON 解析失败${m ? `(position ${m[1]})` : ""}` }; }
+	if (!isPlainObj(parsed)) return { ok: false, reason: "draft-file-shape", error: "草稿文件须是 JSON 对象(形态① = plan 的 previewDraft; 形态② = plan --json 的输出对象)" };
+	const obj = (parsed.cmd === "plan" && isPlainObj(parsed.previewDraft)) ? parsed.previewDraft : parsed;   /* 形态②: plan --json 的输出对象 ⇒ 取其 previewDraft */
+	const unknown = keysOf(obj).filter((k) => !DRAFT_TOP_KEYS.includes(k));
+	if (unknown.length) return { ok: false, reason: "draft-unknown-keys", error: `草稿含未知顶层键(不在配置键白名单): ${unknown.slice(0, DRAFT_UNKNOWN_KEYS_SHOWN).join(", ")}${unknown.length > DRAFT_UNKNOWN_KEYS_SHOWN ? `(另 ${unknown.length - DRAFT_UNKNOWN_KEYS_SHOWN} 个)` : ""}` };
+	return { ok: true, draft: obj, draftSource: { kind: "file", path: abs, bytes: buf.length, sha: configHash(buf), keys: keysOf(obj) } };
+}
 /**
  * preview_gate 的纯计算(不写任何文件、不 restrict、不记台账):
  *   1) next = 当前配置 ⊕ draft 的浅合并(只换 draft 点名的顶层键; 对象展开不会触发 __proto__ setter);
@@ -4757,12 +5043,15 @@ function faceExpansion(cur, next) {
  * 面计算不可用(tools 服务未就绪 / 配置不可读)⇒ { ok:false, error }。
  * @param {object} draft 配置片段(顶层键候选值)
  * @param {string} preset 目标 preset(空串 = 无 preset)
- * @param {{cfg?: object, lock?: object, hash?: string|null}} opts 探针注入用(缺省读磁盘现状)
+ * @param {{cfg?: object, lock?: object, hash?: string|null, scope?: string, draftPath?: string}} opts 探针注入用(缺省读磁盘现状); draftPath = 草稿文件(与 draft 二选一)
  */
 function previewGateCompute(draft, preset, opts = {}) {
 	const cur = (opts.cfg !== undefined) ? opts.cfg : readConfig();
 	if (!cur || typeof cur !== "object") return { ok: false, error: "配置文件不可读(损坏或缺失): 无法仿真" };
-	const d = (draft && typeof draft === "object" && !Array.isArray(draft)) ? draft : {};
+	/* [草稿入参] draft / draftPath 二选一(同给 ⇒ draft-conflict); 都不给 = 仿真现状面(现状行为不变); 内联 draft 非对象 ⇒ 报错(不再静默当空草稿)。 */
+	const dIn = loadDraftInput({ draft, draftPath: opts.draftPath });
+	if (!dIn.ok) return { ok: false, error: `[preview_gate] 草稿不可用(${dIn.reason}): ${dIn.error}`, draftReason: dIn.reason };
+	const d = dIn.draft;
 	const lock = (opts.lock !== undefined) ? opts.lock : readLock();
 	const p = String(preset ?? "").trim();
 	const scope = opts.scope === "preset" ? "preset" : "all";   /* [用户裁决 C] 缺省 all = 全部会话类型分层输出; 其它取值一律按 all */
@@ -4771,13 +5060,15 @@ function previewGateCompute(draft, preset, opts = {}) {
 	for (const k of SAVE_CONTROL_KEYS) delete next[k];
 	const fr = faceRoleDiff(cur, next, p, lock);   /* 两张面 + 逐角色差分(与 save 的 expanded 同一份面计算) */
 	if (!fr.ok) return { ok: false, error: fr.error };
-	const roles = fr.roles;
+	const focusKnown = fr.after.knownCount ?? fr.before.knownCount ?? null;   /* [可见数口径] 分母 = 焦点 preset 的在册可裁集件数 */
+	const roles = Object.fromEntries(Object.entries(fr.roles).map(([role, r]) => [role, { ...r, knownCount: focusKnown }]));   /* roles[*] 增 knownCount(绝对数的分母) */
 	const knownMain = mainKnownSets();
 	const selfProt = selfProtectedHits(next, knownMain);
 	const selfDiff = selfProtectedDiff(cur, next, knownMain);
 	const selfHit = selfDiff.selfHit;   /* 仅本次新致 ⇒ reject 档; 盘上既有违规列 selfHitExisting(info), 不升档 */
 	const { mainHit, protectedExisting } = protectedDiff(cur, next, knownMain);   /* 软保护: 与 save 同一「新致差分」口径 */
 	const pendingBypass = previewPendingBypass(cur, d, lock);
+	const ruledPlacements = previewRuledPlacements(cur, d, lock);   /* [作用域裁决] 新放进且有凭据的 pending 落点(不算绕过) */
 	const ctxHits = contextProtectedHits(next);   /* [二审 S1] 上下文核心保护集(不可裁): 与 save 的 invalid 拒存同源 ⇒ 命中即 reject 档 */
 	const tierReasons = [];
 	if (selfHit.length) tierReasons.push(`硬保护命中: ${[...new Set(selfHit.map((h) => h.name))].join(",")} 被名单点名`);
@@ -4804,10 +5095,11 @@ function previewGateCompute(draft, preset, opts = {}) {
 			if (gone.length) tierReasons.push(`${label}的写/验证/回滚链可见性下降: ${gone.join(",")}`);
 			if (added.length) tierReasons.push(`${label}自身面扩张(出现原本不可见的工具): ${added.join(",")}`);
 			const afterOff = faceGateOff(next, role);
-			affected.push({ role, preset: q, added, removed });
-			details.push({ role, preset: q, beforeCount: before.length, afterCount: after.length,
-				added: added.map((n) => ({ name: n, from: `${faceWhy(fq.before, role, n)}${afterOff ? `; ${faceOffWhy(next, role)}` : ""}` })),
-				removed: removed.map((n) => ({ name: n, by: faceWhy(fq.after, role, n) })) });
+		affected.push({ role, preset: q, added, removed });
+		details.push({ role, preset: q, beforeCount: before.length, afterCount: after.length,
+			knownCount: fq.after.knownCount ?? fq.before.knownCount ?? null,   /* [可见数口径] 该 preset 的在册可裁集件数(绝对数的分母; scope:all 也在每个角色行里带) */
+			added: added.map((n) => ({ name: n, from: `${faceWhy(fq.before, role, n)}${afterOff ? `; ${faceOffWhy(next, role)}` : ""}` })),
+			removed: removed.map((n) => ({ name: n, by: faceWhy(fq.after, role, n) })) });
 		}
 	}
 	const expanded = details.filter((x) => x.added.length).map((x) => ({ role: x.role, preset: x.preset, added: x.added.map((a) => a.name) }));
@@ -4819,9 +5111,10 @@ function previewGateCompute(draft, preset, opts = {}) {
 	for (const h of selfProt.selfHitByKeepOnly) notes.push(selfProtectedInfoLines([h])[0]);   /* keep-only 域: 只提示 */
 	for (const h of selfProt.emptyKeepOnly) notes.push(emptyKeepOnlyInfoLines([h])[0]);   /* 显式空清单(全裁): 只告知 */
 	if ("enabled" in d) notes.push("draft 含 enabled: 总开关由人独占(脚本通道拒绝写入; 面板通道可改)");
-	if (pendingBypass.length) notes.push("draft 把 lock 的 pending 件放进了 allow 类键 = 绕过新工具闸门: 脚本通道拒绝(退出码 4); 请先经面板 / 脚本裁决该件");
+	if (pendingBypass.length) notes.push("draft 把 lock 的 pending 件放进了 allow 类键且无裁决凭据 = 绕过新工具闸门: 脚本通道拒绝(退出码 4); 请先经裁决通道裁决该件(面板「按作用域裁决」或 config-revise.mjs rule)");
 	if (typeof d.expectHash === "string" && d.expectHash !== hash) notes.push(`draft.expectHash(${d.expectHash}) ≠ 当前配置 hash(${hash}): 真保存会被 CAS 拒绝(config-changed), 请重新载入后再改`);
-	const out = { ok: true, scope, baselineHash: hash, preset: p, roles, expanded, protection: { selfHit, selfHitByKeepOnly: selfProt.selfHitByKeepOnly, emptyKeepOnly: selfProt.emptyKeepOnly, selfHitExisting: selfDiff.selfHitExisting, mainHit, mainHitExisting: protectedExisting, contextHits: ctxHits }, lock: { pendingBypass }, takesEffect: PREVIEW_TAKES_EFFECT_TEXT, tier, tierReasons, rejectReasons, affected, unchangedRoles, details, notes };
+	/* [作用域裁决] lock 节: pendingBypass(本次新放进且无凭据) / ruledPlacements(本次新放进且有凭据) / scoped(pending 件在各作用域的裁决状态; 与脚本 plan 同一份 scopedRulings ⇒ 同一 lock 必得同一输出) */
+	const out = { ok: true, scope, baselineHash: hash, preset: p, basis: { universe: "registered" }, draftSource: dIn.draftSource, roles, expanded, protection: { selfHit, selfHitByKeepOnly: selfProt.selfHitByKeepOnly, emptyKeepOnly: selfProt.emptyKeepOnly, selfHitExisting: selfDiff.selfHitExisting, mainHit, mainHitExisting: protectedExisting, contextHits: ctxHits }, lock: { pendingBypass, ruledPlacements, scoped: scopedRulings(lock, { preset: scope === "preset" ? p : "", max: PREVIEW_GATE_PENDING_LIST_MAX }) }, takesEffect: PREVIEW_TAKES_EFFECT_TEXT, tier, tierReasons, rejectReasons, affected, unchangedRoles, details, notes };
 	if (partial) out.partial = true;   /* 有会话类型面算不出: 如实标注, 不冒充「无变化」 */
 	return out;
 }
@@ -4875,6 +5168,9 @@ const gateSvc = {
 			default_baseline: DEFAULT_BASELINE,
 			default_capabilities: DEFAULT_CAPABILITIES, /* Tab5 能力标签编辑的数据源 */
 			audit_path: AUDIT_PATH, lock_path: LOCK_PATH(),
+			/* [作用域裁决] lock.scoped = pending 件在各作用域的裁决状态(面板 pending 行的「现状列」; 与 preview_gate / plan 的 lock.scoped 同一份 scopedRulings):
+			 * { total, items: [{ name, state, rulings, allowedIn: ["child@x"], deniedIn: ["main@x"], rest: ["main", "child", …] }](最多 PREVIEW_GATE_PENDING_LIST_MAX 条), truncated, max } */
+			lock: { path: LOCK_PATH(), scoped: scopedRulings(readLock(), { max: PREVIEW_GATE_PENDING_LIST_MAX }) },
 				/* [v0.11] 单一权威源下发: 版本与保护集以 host 为准, 客户端镜像仅回退 */
 				version: PKG_VERSION, protected_main: [...PROTECTED_MAIN],
 				/* [v0.18.3·R17] 宿主**代码新鲜度**: true = 盘上代码比运行中的新 ⇒ 该重启 */
@@ -4895,6 +5191,7 @@ const gateSvc = {
 				 * (静默不裁剪 = fail-open 假装正常, 比崩更危险) */
 				degraded: !peersReady(),
 				degraded_reason: peersReady() ? null : String(peerError() || "宿主 peer 未就绪"),
+				peer_layout: PEER_LAYOUT,
 		};
 	},
 	save(payload) {
@@ -4932,8 +5229,9 @@ const gateSvc = {
 				 * 否则保留盘上现值(盘上也没有 ⇒ 内置缺省)。此前不带这三键的旧保存会把它们清回缺省。 */
 				baseline_deny: has("baseline_deny") ? (Array.isArray(draft.baseline_deny) ? draft.baseline_deny.map(String).filter(Boolean) : DEFAULT_BASELINE)
 					: (Array.isArray(curCfg.baseline_deny) ? curCfg.baseline_deny : DEFAULT_BASELINE),
-				preset_allow: has("preset_allow") ? ((draft.preset_allow && typeof draft.preset_allow === "object") ? draft.preset_allow : {}) : rawMap(curCfg.preset_allow),   /* 现状透传(显式 [] 原样保留 = 子代侧无豁免; 未拆分时同名主会话回落成空 keep-only —— 软保护会在保存时要求确认) */
-				preset_extra_deny: has("preset_extra_deny") ? ((draft.preset_extra_deny && typeof draft.preset_extra_deny === "object") ? draft.preset_extra_deny : {}) : rawMap(curCfg.preset_extra_deny),
+			preset_allow: has("preset_allow") ? ((draft.preset_allow && typeof draft.preset_allow === "object") ? draft.preset_allow : {}) : rawMap(curCfg.preset_allow),   /* 现状透传(显式 [] 原样保留 = 子代侧无豁免; 未拆分时同名主会话回落成空 keep-only —— 软保护会在保存时要求确认) */
+				preset_extra_allow: has("preset_extra_allow") ? ((draft.preset_extra_allow && typeof draft.preset_extra_allow === "object") ? draft.preset_extra_allow : {}) : rawMap(curCfg.preset_extra_allow),   /* [作用域裁决] 子代专属豁免: 与 preset_allow 同款透传(草稿显式携带才覆盖, 否则保留现值); 不参与主会话回落 */
+			preset_extra_deny: has("preset_extra_deny") ? ((draft.preset_extra_deny && typeof draft.preset_extra_deny === "object") ? draft.preset_extra_deny : {}) : rawMap(curCfg.preset_extra_deny),
 				/* [v0.4] main_deny 透传: payload 未给(旧面板保存)时保留现值, 不清空 */
 				main_deny: Array.isArray(draft.main_deny) ? draft.main_deny.map(String).filter(Boolean) : (Array.isArray(curCfg.main_deny) ? curCfg.main_deny : []),
 				/* [v0.11] 主会话按角色两键透传(同 main_deny 模式: payload 未给→保留现值) */
@@ -5026,8 +5324,13 @@ const gateSvc = {
 			 * 无改动 ⇒ 必无扩张, 不复算。preview / 成功返回都带 expanded; 面板保存 = 用户亲自操作 ⇒ 台账记 expandedConfirmed。 */
 			const exp = changes.length ? faceExpansion(curCfg, next) : { expanded: [], partial: false };
 			const expanded = exp.expanded;
+			/* [作用域裁决] 草稿把 pending 件**新**放进 allow 类键: 面板保存 = 用户亲手操作(保存前已就这份清单弹过确认) ⇒ 用户确认即裁决, 落盘后自动补凭据(via:"save")。
+			 * preview 与落盘结果都带 pendingPlacements(将补 / 已补凭据的落点); 带现行凭据的落点只告知(ruledPlacements)。清单与 preview_gate 同一份(previewNewPlacements)。 */
+			const lockNow = readLock();
+			const pendingPlacements = previewNewPlacements(curCfg, next, lockNow).filter((x) => !x.ruled).map(({ name, key, scope, preset }) => ({ name, key, scope, preset }));
+			const ruledPlacements = previewRuledPlacements(curCfg, next, lockNow);
 			if (draft.preview === true) {
-				return { ok: true, preview: true, hash: st.hash, changes, expanded, warnings, normalized, mainHit, selfHit: [], selfHitExisting: selfDiff.selfHitExisting, ...(st.corrupt ? { rebuiltFromCorrupt: true } : {}) };
+				return { ok: true, preview: true, hash: st.hash, changes, expanded, warnings, normalized, mainHit, selfHit: [], selfHitExisting: selfDiff.selfHitExisting, pendingPlacements, ruledPlacements, ...(st.corrupt ? { rebuiltFromCorrupt: true } : {}) };
 			}
 			if (mainHit.length && draft.confirmProtected !== true) {
 				return saveRejected("protected-unconfirmed", `${mainHit.map((h) => h.name).join(",")} 将对主会话不可见; 请确认后带 confirmProtected:true 重试, 或改候选(${PROTECTED_MAIN_HINT})`, { who: "panel", names: mainHit.map((h) => h.name), currentHash: st.hash, warnings, mainHit });
@@ -5055,7 +5358,12 @@ const gateSvc = {
 				else lock.tools[n] = { state: "seen", firstSeen: now, ruledAt: now };
 			}
 			lock.autoDenyNew = next.autoDenyNew;
-			writeLock(lock);
+			/* [作用域裁决] 给本次新放进的 pending 件补凭据(via:"save"): 配置已落盘 ⇒ 此后 plan / preview_gate 不再把它报成绕过 */
+			for (const x of pendingPlacements) {
+				if (x.scope) lock.tools[x.name] = appendRuling(lock.tools[x.name], { scope: x.scope, preset: x.preset, decision: "allow", key: x.key, via: "save", at: now });
+			}
+			const lockWrote = writeLock(lock);
+			if (!lockWrote.ok) warnings.lockWrite = `lock 写入失败(配置已保存): ${lockWrote.err}${pendingPlacements.length ? "; 待裁决件的放行凭据未写入, 下次 plan / preview_gate 会把这些落点报成绕过(重新保存一次可补)" : ""}`;
 			/* [v0.16.0 §2] 保存后**重生成决策面目录**(写穿透)。
 			 * ★ 缺陷(MoA 盲审 P1 实测指出): 目录原有两个写点 —— apply 启动期与
 			 *   面板拉取 capabilityCatalog(); **save() 不写** ⇒ 用户改了能力标签表
@@ -5066,7 +5374,8 @@ const gateSvc = {
 			try { writeCapabilityCatalog(buildCapabilityCatalog(next)); } catch (e) { warn("目录重生成失败(不影响配置保存): " + String((e && e.message) || e)); }
 			/* ⑧ 台账 config-saved(info): 谁 / 改了哪些键 / 前后 hash / 备份 / 软保护是否经确认 / 规范化告知 */
 			try { audit({ ts: new Date().toISOString(), ev: "config-saved", severity: "info", who: "panel", keys: changes.map((c) => c.key), changed: changes.length > 0, beforeHash: st.hash, afterHash: newHash, backup, protectedConfirmed: mainHit.length ? true : null, protected: mainHit.map((h) => h.name), selfHitExisting: selfDiff.selfHitExisting.map((h) => h.name), expanded, expandedConfirmed: expanded.length ? true : null, ...(exp.partial ? { expandedPartial: true } : {}), normalized, counts: Object.fromEntries(changes.map((c) => [c.key, { before: c.before, after: c.after }])), ...(st.corrupt ? { rebuiltFromCorrupt: true } : {}) }); } catch { /* noop */ }
-			return { ok: true, hash: newHash, backup, changed: changes.length > 0, keys: changes.map((c) => c.key), normalized, expanded, ...(Object.keys(warnings).length ? { warnings } : {}), ...(st.corrupt ? { rebuiltFromCorrupt: true } : {}) };
+			try { if (pendingPlacements.length || ruledPlacements.length) audit({ ts: new Date().toISOString(), ev: "lock-scoped-rule", severity: "info", who: "panel", via: "save", names: pendingPlacements.map((x) => x.name), placements: pendingPlacements, ruledPlacements }); } catch { /* noop */ }
+			return { ok: true, hash: newHash, backup, changed: changes.length > 0, keys: changes.map((c) => c.key), normalized, expanded, pendingPlacements, ruledPlacements, ...(Object.keys(warnings).length ? { warnings } : {}), ...(st.corrupt ? { rebuiltFromCorrupt: true } : {}) };
 		} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 	},
 	/* 运行时快照 + lock 对账: 面板两栏(配置裁决面 vs 自动发现面)的数据源 */
@@ -5261,11 +5570,21 @@ const gateSvc = {
 		try {
 						/* [v0.19.2·lead 补充] 第三参也可给对象 { target, confirmProtected }(面板单件「禁用」的确认随请求带); 第四参 opts 同义且优先。
 			 * 必须先归一再校验 target。 */
-			if (target && typeof target === "object") { opts = { ...target, ...(opts || {}) }; target = opts.target ?? "baseline_deny"; }
-			const confirmed = !!(opts && opts.confirmProtected === true);
+		if (target && typeof target === "object") { opts = { ...target, ...(opts || {}) }; target = opts.target ?? "baseline_deny"; }
+		/* [作用域裁决] opts.preset 非空 ⇒ 按作用域裁决(scopedRule: 写该作用域对应的配置名单键 + lock 追加凭据, state 不变)。
+		 * preset 为空 ⇒ 全局范围, 走现状路径逐字不变(子代两动作 = 本函数; 主会话禁 = target:"main_deny")。两处只做防呆:
+		 *   · 点明「主会话 × 全局 + 放行」⇒ 拒(该格对新工具默认可见, 无动作; 不能落进现状的「子代全局放行」)；
+		 *   · 点明 scope:"main" 的全局禁用而没给 target ⇒ 目标键取 main_deny(现状缺省是 baseline_deny = 裁子代, 与所点的层级相反)。 */
+		const scPreset = String((opts && opts.preset) ?? "").trim();
+		if (!scPreset && opts && opts.scope === "main") {   /* 全局路径的防呆; 按作用域裁决(带 preset)另有自己的校验 */
+			if (action === "allow") return { ok: false, reason: "ruling-unsupported", error: `${SAVE_REASON["ruling-unsupported"]}: 主会话 × 全局 —— 新工具对主会话默认可见, 没有「放行」可写(要按 preset 放行请给 opts.preset)` };
+			if (action === "deny" && !Object.prototype.hasOwnProperty.call(opts, "target")) target = "main_deny";
+		}
+		const confirmed = !!(opts && opts.confirmProtected === true);
 const list = Array.isArray(names) ? names.map(String).filter(Boolean) : [String(names || "")].filter(Boolean);
 			if (!list.length) return { ok: false, error: "names 为空" };
 			if (action !== "deny" && action !== "allow") return { ok: false, error: "action 只认 deny|allow" };
+			if (scPreset) return scopedRule(list, action, opts);   /* list 校验之后再分流(此处 list 已初始化; target 校验与写盘属于全局路径) */
 			if (!Object.prototype.hasOwnProperty.call(RULE_TARGETS, target)) return { ok: false, error: `target 只认 ${Object.keys(RULE_TARGETS).join("|")}` };
 			let newHash = null, backup = null, ruleWarnings = null;
 			if (action === "deny") {
@@ -5385,68 +5704,65 @@ const list = Array.isArray(names) ? names.map(String).filter(Boolean) : [String(
 			const p = String(preset || "").trim();
 			/* [v0.19.2] 可选第二参 { cfg, lock }: preview_gate 用「草稿浅合并后的配置」复算面(同一份面计算, 不另写一套语义);
 			 * 不传 = 读磁盘现状(面板 previewFace 行为不变)。 */
-			const cfg = (opts && opts.cfg && typeof opts.cfg === "object") ? opts.cfg : readConfig();
-			if (!cfg) return { ok: false, error: "配置文件不可读" };
-			const lock = (opts && opts.lock) || readLock();
+		const cfg = (opts && opts.cfg && typeof opts.cfg === "object") ? opts.cfg : readConfig();
+		if (!cfg) return { ok: false, error: "配置文件不可读" };
+		const lock = (opts && opts.lock) || readLock();
+		const given = (opts && (Array.isArray(opts.known) || opts.known instanceof Set)) ? opts.known : null;
+		let known, globalSet;
+		if (given) {
+			/* opts.known 给了(数组或 Set)⇒ 不读注册面: 在册可裁全集 = 调用方给的集合(对拍探针注入 / 作用域裁决把待裁决件一并算作在册)。 */
+			known = [...new Set(given)].sort();
+			globalSet = new Set(known);
+		} else {
 			const snap = snapshotNames();
 			if (!snap) return { ok: false, error: "tools 服务不可用(插件根 ctx 未就绪)" };
-			const globalSet = new Set(snap.restrictable);
+			globalSet = new Set(snap.restrictable);
 			const origin = readOrigin();
 			const own = Array.isArray(origin.presets?.[p]?.tools) ? origin.presets[p].tools.filter((n) => typeof n === "string" && n) : [];
-			const known = [...new Set([...snap.restrictable, ...own])].sort();
-			const knownSet = new Set(known);
-			const rulesRes = resolvePresetRules(cfg, p);
-			const rulesEff = rulesRes.ok ? rulesRes : null;
-			const pickArr = (...c) => { for (const x of c) if (Array.isArray(x)) return x; return null; };
-			/* 子会话面(镜像 gateChild): preset_deny ⇒ 最小回报面; 否则 known − effectiveDeny */
-			const childAccessDenied = Array.isArray(cfg.preset_deny) && cfg.preset_deny.includes(p);
-			let childMode, childFace;
-			if (childAccessDenied) {
-				childMode = "preset_deny(最小回报面)";
-				childFace = new Set(["note_search", "send_message"].filter((n) => knownSet.has(n)));
-			} else {
-				childMode = "deny(负面清单)";
-				const deny = new Set(effectiveDeny(cfg, p, lock, rulesEff));
-				childFace = new Set(known.filter((n) => !deny.has(n)));
-			}
-			/* 主会话面(镜像 gateMain): 正面清单命中 ⇒ keep-only; 否则 known − (main_deny∪角色extra∪显式deny) */
-			const { allowCfg, allowFallback, source } = resolveMainAllow(cfg, p);
-			const strictAllow = Array.isArray(rulesEff?.allow) ? rulesEff.allow : null;
-			const effectiveAllow = strictAllow !== null ? strictAllow : allowCfg;
-			const mExtra = pickArr(cfg.main_preset_extra_deny?.[p], cfg.preset_extra_deny?.[p]) || [];
-			const explicitDeny = Array.isArray(rulesEff?.deny) ? rulesEff.deny : [];
-			const mainDeny = [...new Set([...(Array.isArray(cfg.main_deny) ? cfg.main_deny : []), ...mExtra, ...explicitDeny])];
-			let mainMode, mainFace;
-			if (effectiveAllow) {
-				mainMode = "keep-only(正面清单)";
-				mainFace = new Set(effectiveAllow.filter((n) => knownSet.has(n) && !explicitDeny.includes(n)));
-				/* [v0.19.2·lead 边角修正] 显式空正面清单 = 全裁: 与 gateMain 同源 —— dtg 自注册工具仍保留(管理入口不随全裁消失) */
-				if (Array.isArray(effectiveAllow) && effectiveAllow.length === 0) { for (const n of selfProtectedSet(cfg, p)) if (knownSet.has(n)) mainFace.add(n); }
-			} else {
-				mainMode = "deny(负面清单)";
-				const ds = stripSelfProtected(new Set(mainDeny), null, { set: selfProtectedSet(cfg, p) });   /* [v0.19.2] 与 gateMain 同源: main_deny/角色加裁里点名的 dtg 自注册工具照常可见 */
-				mainFace = new Set(known.filter((n) => !ds.has(n)));
-			}
-			const baseSet = new Set(Array.isArray(cfg.baseline_deny) ? cfg.baseline_deny : []);
-			const extraSet = new Set((cfg.preset_extra_deny && cfg.preset_extra_deny[p]) || []);
-			const pendSet = new Set(lock ? pendingDenyFor(lock, cfg, p, rulesEff) : []);
-			const rows = known.map((n) => {
-				const forced = FORCED_NAMES.has(n);
-				let main = mainFace.has(n) ? "keep" : "deny";
-				let child = childFace.has(n) ? "keep" : "deny";
-				if (forced) { main = "keep"; child = "keep"; }   /* preset-scoped, restrict 够不着 ⇒ 恒可见 */
-				let childWhy = "", mainWhy = "";
+			known = [...new Set([...snap.restrictable, ...own])].sort();
+		}
+		const knownSet = new Set(known);
+		const rulesRes = resolvePresetRules(cfg, p);
+		const rulesEff = rulesRes.ok ? rulesRes : null;
+		const pickArr = (...c) => { for (const x of c) if (Array.isArray(x)) return x; return null; };
+		/* 子会话面(镜像 gateChild): preset_deny ⇒ 最小回报面; 否则 known − effectiveDeny */
+		const childAccessDenied = Array.isArray(cfg.preset_deny) && cfg.preset_deny.includes(p);
+		const deny = new Set(effectiveDeny(cfg, p, lock, rulesEff));
+		/* 主会话面(镜像 gateMain): 正面清单命中 ⇒ keep-only; 否则 known − (main_deny∪角色extra∪显式deny) */
+		const { allowCfg, allowFallback, source } = resolveMainAllow(cfg, p);
+		const strictAllow = Array.isArray(rulesEff?.allow) ? rulesEff.allow : null;
+		const effectiveAllow = strictAllow !== null ? strictAllow : allowCfg;
+		const mExtra = pickArr(cfg.main_preset_extra_deny?.[p], cfg.preset_extra_deny?.[p]) || [];
+		const explicitDeny = Array.isArray(rulesEff?.deny) ? rulesEff.deny : [];
+		const mainDeny = [...new Set([...(Array.isArray(cfg.main_deny) ? cfg.main_deny : []), ...mExtra, ...explicitDeny])];
+		/* 两张面的集合组合走 face-core.composeRoleFaces(与脚本 roleFace 同一份 ⇒ 结构上不分叉); 各路集合仍由本文件的取值链算出。
+		 * 显式空正面清单 = 全裁时 dtg 自注册工具并回、负面清单制下点名的自身工具照常可见 —— 两条都由 composeRoleFaces 按入参 selfSet 实现(与 gateMain 同源)。 */
+		const faces = composeRoleFaces({ known, forced: FORCED_NAMES, child: { accessDenied: childAccessDenied, denySet: deny }, main: { effectiveAllow, explicitDeny, denySet: mainDeny, selfSet: selfProtectedSet(cfg, p) } });
+		const childMode = faces.child.mode, childFace = faces.child.visible;
+		const mainMode = faces.main.mode, mainFace = faces.main.visible;
+		const baseSet = new Set(Array.isArray(cfg.baseline_deny) ? cfg.baseline_deny : []);
+		const extraSet = new Set((cfg.preset_extra_deny && cfg.preset_extra_deny[p]) || []);
+		const extraAllowSet = new Set(Array.isArray(cfg?.preset_extra_allow?.[p]) ? cfg.preset_extra_allow[p] : []);   /* 角色专属豁免(只作用于子代) */
+		const pendSet = new Set(lock ? pendingDenyFor(lock, cfg, p, rulesEff) : []);
+		const rows = known.map((n) => {
+			const forced = FORCED_NAMES.has(n);
+			let main = mainFace.has(n) ? "keep" : "deny";
+			let child = childFace.has(n) ? "keep" : "deny";
+			/* forced 件的恒可见已并入 composeRoleFaces 的面(preset-scoped, restrict 够不着) */
+			let childWhy = "", mainWhy = "";
 				if (child === "deny") {
 					childWhy = childAccessDenied ? "preset 访问控制(最小回报面)"
 						: baseSet.has(n) ? "baseline_deny"
 						: extraSet.has(n) ? "角色加裁 preset_extra_deny"
 						: (rulesEff?.deny || []).includes(n) ? "preset_rules.deny 显式禁用"
 						: pendSet.has(n) ? "闸门 pending 待裁决" : "deny 名单";
-				}
+				} else if (extraAllowSet.has(n) && !forced && !childAccessDenied) childWhy = "角色专属豁免 preset_extra_allow";   /* 可见件也给出归因: 靠专属豁免才从 baseline / pending 里放出来 */
 				if (main === "deny") {
 					mainWhy = effectiveAllow ? "不在正面清单(keep-only)"
 						: (Array.isArray(cfg.main_deny) && cfg.main_deny.includes(n)) ? "main_deny"
-						: mExtra.includes(n) ? "角色加裁 main_preset_extra_deny"
+						/* 归因写**实际生效的键**: 主会话@p 配了自己的加裁键就是它; 没配而经共用键回落生效的, 如实写共用键并说明经回落作用于主会话 */
+						: mExtra.includes(n) ? (Array.isArray(cfg.main_preset_extra_deny?.[p]) ? "角色加裁 main_preset_extra_deny"
+							: "角色加裁 preset_extra_deny(回落生效: 主会话@本 preset 未配 main_preset_extra_deny, 共用键经回落作用于主会话)")
 						: explicitDeny.includes(n) ? "preset_rules.deny 显式禁用" : "deny 名单";
 				}
 				return { name: n, main, child, forced, own: !globalSet.has(n), mainWhy, childWhy };
@@ -5617,13 +5933,19 @@ export function apply(ctx) {
 		 * 否则同模块实例下第二次 apply 会复用首次结果, 降级路径走不到)。 */
 		PEER_KEY = anchorKey(pc ?? null);
 		const pr = resolvePeers(pc ?? null);
-		if (pr.ok) log(`宿主 peer 已就绪(${pr.anchor})`);
+		if (pr.ok) {
+			/* 布局与 dsh-tools 版本写进启动日志: 宿主升级后看这一行即可判断安装布局有没有变。 */
+			PEER_LAYOUT = { anchor: pr.anchor, layout: pr.layout || null, tools_version: pr.toolsVersion || null, tools_pkg: pr.toolsPkg || null };
+			log(`宿主 peer 已就绪(${pr.anchor}; dsh-tools ${pr.toolsVersion || "版本未知"} · 布局 ${pr.layout || "未知"} · ${pr.toolsPkg || "位置未知"})`);
+		}
 		else {
+			PEER_LAYOUT = null;
 			warn("宿主 peer 解析失败 —— 治理降级(裁剪 fail-closed): " + pr.error);
 			try { audit({ ts: new Date().toISOString(), ev: "peer-missing", severity: "fatal", scope: "plugin", err: String(pr.error).slice(0, 300) }); } catch { /* noop */ }
 		}
 	} catch (e) {
 		PEER_KEY = null;
+		PEER_LAYOUT = null;
 		warn("宿主 peer 解析异常 —— 治理降级: " + String((e && e.message) || e));
 	}
 	/* 频率快照载入: 必须在此处(而非模块加载期)——profileContext 此时才可取,
@@ -5889,7 +6211,7 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 		try {
 			const reg = registerTool(ctx, {
 				name: "explain_gate",
-				description: "只读解释当前 agent 的工具面治理: 返回可见工具数、被 dtg 裁掉的工具名与原因归因(preset_rules.deny 用户显式禁用/main_deny/main_preset_extra_deny/baseline_deny/preset_extra_deny/preset_allow 豁免集外(子代侧 preset_allow 是豁免语义, 非正面清单)/lock pending 待裁决/lock preset 自带工具不在本会话挂载范围/host-restrict 宿主或上游插件裁剪·非 dtg 通道), 以及 own 层按需加载 MCP 工具的执行 guard 拦截状态(可见但被拒/面内可调用)。派单失败诊断、子代理自检、面板口径对账用。不修改任何状态。",
+				description: "只读解释当前 agent 的工具面治理: 返回可见工具数、被 dtg 裁掉的工具名与原因归因(preset_rules.deny 用户显式禁用/main_deny/main_preset_extra_deny/baseline_deny/preset_extra_deny/preset_allow 豁免集外(子代侧 preset_allow 是豁免语义, 非正面清单; preset_extra_allow 为子代按角色专属豁免, 一并计入豁免集)/lock pending 待裁决/lock preset 自带工具不在本会话挂载范围/host-restrict 宿主或上游插件裁剪·非 dtg 通道), 以及 own 层按需加载 MCP 工具的执行 guard 拦截状态(可见但被拒/面内可调用)。派单失败诊断、子代理自检、面板口径对账用。不修改任何状态。",
 				timeoutMs: undefined,
 				parameters: { type: "object", properties: {} },
 				output: {
@@ -6004,7 +6326,10 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 							const mainExtraFallRaw = preset ? cfg?.preset_extra_deny?.[preset] : undefined;
 							const mainExtraArr = Array.isArray(mainExtraRaw) ? mainExtraRaw : (Array.isArray(mainExtraFallRaw) ? mainExtraFallRaw : []);
 							const mainExtra = new Set(mainExtraArr);
-							const allowCfg = Array.isArray(cfg?.preset_allow?.[preset]) ? new Set(cfg.preset_allow[preset]) : null;
+							/* [作用域裁决] 豁免集 = preset_allow[X] ∪ preset_extra_allow[X](后者 = 子代按角色专属豁免, 经按作用域放行写入; 归因文案不变) */
+							const paList = Array.isArray(cfg?.preset_allow?.[preset]) ? cfg.preset_allow[preset] : [];
+							const xaList = Array.isArray(cfg?.preset_extra_allow?.[preset]) ? cfg.preset_extra_allow[preset] : [];
+							const allowCfg = (Array.isArray(cfg?.preset_allow?.[preset]) || Array.isArray(cfg?.preset_extra_allow?.[preset])) ? new Set([...paList, ...xaList]) : null;
 							/* [v0.18.5] 主会话是否走 keep-only(正面清单)模式 —— 此时 main_deny **不叠加**(host 执法如此),
 							 *   归因链必须同步: 否则会把「正面清单外」误报成「用户显式禁用」(旧口径会撒谎)。 */
 							let mainAllowActive = false;
@@ -6092,13 +6417,12 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 								 *   注意: 顺序放在最后 —— preset 态是「归属」而非「裁剪原因」,
 								 *   不能盖住上面更具体的归因。 */
 								else if (lock.tools[n]?.state === "preset") reason = `preset 自带工具(${preset})(不在本会话的挂载范围)`;
-								else if (lock.tools[n]?.state === "denied") reason = "lock denied(已裁决拒绝)";
 								/* [v0.18.3] 兜底档: 已注册却不可见 ⇒ **非 dtg 通道**裁的。
 								 *   典型: 宿主 dsh-timeline 用 tools.restrict({deny:['todo_write']}) 让位给 timeline_*
 								 *   ⇒ dtg 的四张名单全不命中 ⇒ 此前一律落 dtg-unknown(= 报告缺失, 文档口径视为缺陷信号)。
 								 *   判据: 宿主全局视角 view(undefined).knownNames = 全局注册集; 在集内却不可见
 								 *   ⇒ 必然被某个 restriction 层 deny。
-								 *   ★ 顺序放在 lock 三档之后: preset/pending/denied 是归属与具体通道, 优先级更高。
+								 *   ★ 顺序放在 lock 两档之后: preset/pending 是归属与具体通道, 优先级更高(denied 态本插件从不写入, 该历史残留档已清)。
 								 *   ★ hostRegistered 取不到(宿主降级/TOOLS 未就绪) ⇒ 该档不触发, 落回 dtg-unknown(安全)。 */
 								else if (dtgOwnCut && !dtgOwnCut.has(n) && (view?.knownNames?.has(n) ?? false)) reason = "host-restrict(宿主/上游插件裁剪·非 dtg 通道)";
 								denied.push({ name: n, reason });
@@ -6226,12 +6550,13 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 		try {
 			const reg = registerTool(ctx, {
 				name: "preview_gate",
-				description: "写前仿真(只读, 不修改任何状态, 不落盘): 把 draft(配置片段)浅合并到当前磁盘配置上, 复算指定 preset 的主会话 / 子代有效面 diff(before/after/removed/added)、保护命中(硬保护 selfHit 非空 = 档位 reject; 软保护 mainHit = 保存须 confirmProtected)、lock pending 绕过与档位 tier(reject/high/normal)。用于改配置前评估影响面并汇报; 结果是估算(注册面与 lock 随时变), 判定生效以 explain_gate 为准。入参: draft=顶层键的候选值(不要带 expectHash/confirmProtected/preview), preset=可选, 缺省=当前会话 preset。 draft 应为候选键合并后的完整目标值（可由 scripts/config-revise.mjs plan 的 previewDraft 取得），不是增量 patch。缺省按全部会话类型分层输出各角色将可见的工具；scope:\"preset\" 看单一会话类型的全量前后。",
+				description: "写前仿真(只读, 不修改任何状态, 不落盘): 把 draft(配置片段)浅合并到当前磁盘配置上, 复算指定 preset 的主会话 / 子代有效面 diff(before/after/removed/added)、保护命中(硬保护 selfHit 非空 = 档位 reject; 软保护 mainHit = 保存须 confirmProtected)、lock pending 绕过(本次新放进 allow 类键且无裁决凭据)、pending 件在各作用域的裁决状态(lock.scoped)与档位 tier(reject/high/normal)。用于改配置前评估影响面并汇报; 结果是估算(注册面与 lock 随时变), 判定生效以 explain_gate 为准。入参: draft=顶层键的候选值(不要带 expectHash/confirmProtected/preview)或 draftPath=草稿文件绝对路径(plan --draft-out 产出; 与 draft 互斥, 都不给=仿真现状面), preset=可选, 缺省=当前会话 preset。 draft 应为候选键合并后的完整目标值（可由 scripts/config-revise.mjs plan 的 previewDraft 取得），不是增量 patch。缺省按全部会话类型分层输出各角色将可见的工具；scope:\"preset\" 看单一会话类型的全量前后。",
 				timeoutMs: undefined,
 				parameters: {
 					type: "object",
 					properties: {
-						draft: { type: "object", description: "配置片段: 顶层键的候选值(候选键合并后的完整目标值, 不是增量 patch; 可由 scripts/config-revise.mjs plan 的 previewDraft 取得), 浅合并到当前磁盘配置上(只换你点名的键)" },
+						draft: { type: "object", description: "配置片段(内联): 顶层键的候选值(候选键合并后的完整目标值, 不是增量 patch), 浅合并到当前磁盘配置上(只换你点名的键)。与 draftPath 互斥(同给报 draft-conflict); 两者都不给 = 仿真当前配置的现状面。草稿较大时改用 draftPath(plan --draft-out 落盘的草稿文件), 不必把草稿抄进调用" },
+						draftPath: { type: "string", description: "候选草稿 JSON 文件的绝对路径(由 scripts/config-revise.mjs plan --draft-out 产出; 也可直接给 plan --json 的输出文件)。与 draft 互斥; 只读该文件, 不写。校验: 绝对路径 / 常规文件 / .json / 不超过 1 MiB / 顶层键须在配置键白名单内; 返回体 draftSource 给出字节数、sha(= plan 的 draftHash)与草稿动了哪些键" },
 						preset: { type: "string", description: "可选; 缺省=当前会话 preset" },
 						scope: { type: "string", enum: ["all", "preset"], description: "all(缺省)=对全部会话类型(主会话 / 子代 × 各 preset, 含无 preset)分层输出受影响角色: 汇总 affected/unchangedRoles/expanded(档位取高) + details(逐角色×preset 的 beforeCount/afterCount/added[].from/removed[].by 归因); preset=只看 preset 参数这一个会话类型的全量前后(roles.main / roles.child)" },
 					},
@@ -6239,46 +6564,71 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 				output: {
 					schema: { type: "object", additionalProperties: true },
 					render: (_a, value) => {
-						try {
-							const v = typeof value === "string" ? JSON.parse(value) : value;
-							if (!v || v.ok !== true) return [{ type: "text", text: `[preview_gate] 仿真不可用: ${(v && v.error) || "无返回"}` }];
-							const lines = [`[preview_gate] preset=${v.preset || "(无)"} 档位=${v.tier} —— ${PREVIEW_TIER_NOTE[v.tier] || ""}`];
-							for (const role of Object.keys(PREVIEW_ROLES)) {
-								const r = (v.roles && v.roles[role]) || {};
-								lines.push(`  ${PREVIEW_ROLES[role]}: 可见 ${(r.before || []).length} → ${(r.after || []).length}${(r.removed || []).length ? `; 减少: ${r.removed.join(",")}` : ""}${(r.added || []).length ? `; 新增: ${r.added.join(",")}` : ""}`);
+					try {
+						const v = typeof value === "string" ? JSON.parse(value) : value;
+						if (!v || v.ok !== true) {
+							/* [草稿入参] 草稿不可用(draftPath 校验失败 / 内联 draft 非对象 / 同给): 固定句式, 不回显文件内容 */
+							if (v && typeof v.draftReason === "string") return [{ type: "text", text: `[preview_gate] 草稿不可用(${v.draftReason}): ${(v && v.error) || "无说明"}` }];
+							return [{ type: "text", text: `[preview_gate] 仿真不可用: ${(v && v.error) || "无返回"}` }];
+						}
+						const lines = [`[preview_gate] preset=${v.preset || "(无)"} 档位=${v.tier} —— ${PREVIEW_TIER_NOTE[v.tier] || ""}`];
+						/* [草稿入参] 首行交代草稿来源(文件: 路径 / 字节 / sha / 动了哪些键; 内联 / 无) */
+						const ds = v.draftSource || { kind: "none" };
+						lines.unshift(ds.kind === "file" ? `草稿: 文件 ${ds.path}(${ds.bytes} 字节, sha=${ds.sha}; 键: ${(ds.keys || []).join(", ") || "(无)"})`
+							: ds.kind === "inline" ? `草稿: 内联(${ds.bytes} 字节; 键: ${(ds.keys || []).join(", ") || "(无)"})` : "草稿: 无(现状面)");
+						/* [可见数口径] 角色行带分母: 在册 = 该 preset 的在册可裁集件数; 变化量叫「将不可见 / 新增可见」(与脚本 plan 同措辞; JSON 字段名 removed / added 不变) */
+						const denom = (x) => `/在册 ${x.knownCount ?? "?"}`;
+						const changes = (r) => `${(r.removed || []).length ? `; 将不可见: ${r.removed.join(",")}` : ""}${(r.added || []).length ? `; 新增可见: ${r.added.join(",")}` : ""}`;
+						for (const role of Object.keys(PREVIEW_ROLES)) {
+							const r = (v.roles && v.roles[role]) || {};
+							lines.push(`  ${PREVIEW_ROLES[role]}: 可见 ${(r.before || []).length}${denom(r)} → ${(r.after || []).length}${denom(r)}${changes(r)}`);
+						}
+						/* [用户裁决 C] 分层输出: all 时在目标会话类型两行之后追加 L1 汇总 + 受影响角色逐行(L2 计数 + L3 归因) */
+						if (v.scope !== "preset") {
+							lines.push(`  汇总: 受影响角色 ${(v.affected || []).length} 个 / 未变 ${v.unchangedRoles ?? 0} 个 / 自身面扩张 ${(v.expanded || []).length} 处${v.partial ? "(部分会话类型面算不出, 结果不完整)" : ""}`);
+							for (const x of v.affected || []) {
+								const dt = (v.details || []).find((y) => y.role === x.role && y.preset === x.preset) || {};
+								const nm = (list, tag) => (list || []).map((r) => (typeof r === "string" ? r : `${r.name}[${r[tag] || "?"}]`)).join(",");
+								lines.push(`  ${PREVIEW_ROLES[x.role] || x.role}${x.preset ? `(preset ${x.preset})` : ""}: 可见 ${dt.beforeCount ?? "?"}${denom(dt)} → ${dt.afterCount ?? "?"}${denom(dt)}${x.removed.length ? `; 将不可见: ${nm(dt.removed, "by")}` : ""}${x.added.length ? `; 新增可见: ${nm(dt.added, "from")}` : ""}`);
 							}
-							/* [用户裁决 C] 分层输出: all 时在目标会话类型两行之后追加 L1 汇总 + 受影响角色逐行(L2 计数 + L3 归因) */
-							if (v.scope !== "preset") {
-								lines.push(`  汇总: 受影响角色 ${(v.affected || []).length} 个 / 未变 ${v.unchangedRoles ?? 0} 个 / 自身面扩张 ${(v.expanded || []).length} 处${v.partial ? "(部分会话类型面算不出, 结果不完整)" : ""}`);
-								for (const x of v.affected || []) {
-									const dt = (v.details || []).find((y) => y.role === x.role && y.preset === x.preset) || {};
-									const nm = (list, tag) => (list || []).map((r) => (typeof r === "string" ? r : `${r.name}[${r[tag] || "?"}]`)).join(",");
-									lines.push(`  ${PREVIEW_ROLES[x.role] || x.role}${x.preset ? `(preset ${x.preset})` : ""}: 可见 ${dt.beforeCount ?? "?"} → ${dt.afterCount ?? "?"}${x.removed.length ? `; 减少: ${nm(dt.removed, "by")}` : ""}${x.added.length ? `; 新增: ${nm(dt.added, "from")}` : ""}`);
-								}
-							}
-							const selfHit = (v.protection && v.protection.selfHit) || [], mainHit = (v.protection && v.protection.mainHit) || [];
-							lines.push(selfHit.length ? `  ✗ 硬保护命中(不得写入): ${selfHit.map((h) => `${h.name}@${h.key}`).join("; ")}` : "  硬保护: 未命中");
-							lines.push(mainHit.length ? `  ⚠ 主会话核心工具将不可见(保存须 confirmProtected): ${mainHit.map((h) => h.line).join("; ")}` : "  主会话核心工具: 无不可见");
-							const ctxH = (v.protection && v.protection.contextHits) || [];   /* [二审 S1] 上下文核心保护集命中(不得写入) */
-							if (ctxH.length) lines.push(`  ✗ 上下文名单命中核心保护集(不得写入, 与保存同拒): ${ctxH.join("; ")}`);
-							const mhe = (v.protection && v.protection.mainHitExisting) || [], skb = (v.protection && v.protection.selfHitByKeepOnly) || [];
-							if (mhe.length) lines.push(`  ℹ 保存前就不可见的主会话核心工具(本次不新致, 不需确认): ${mhe.map((h) => h.name).join(",")}`);
-							if (skb.length) lines.push(`  ℹ keep-only 域 preset 的 dtg 自身工具不可见(走名单制, 不拒存): ${skb.map((h) => `${h.name}@${h.preset}`).join("; ")}`);
-							const pb = (v.lock && v.lock.pendingBypass) || [];
-							if (pb.length) lines.push(`  ⚠ lock pending 绕过: ${pb.map((h) => `${h.name}@${h.key}`).join("; ")}`);
-							for (const r of v.tierReasons || []) lines.push(`  档位依据: ${r}`);
-							for (const n of v.notes || []) lines.push(`  备注: ${n}`);
-							lines.push(`  生效: ${v.takesEffect}; 当前配置 hash=${v.baselineHash || "(无)"}`);
-							lines.push("  以上为估算(注册面与 lock 随时变); 是否真生效以 explain_gate 为准。本工具只读, 不落盘。");
-							return [{ type: "text", text: lines.join("\n") }];
-						} catch (e) { return [{ type: "text", text: "[preview_gate] render 失败: " + String(e) }]; }
-					},
+						}
+						const selfHit = (v.protection && v.protection.selfHit) || [], mainHit = (v.protection && v.protection.mainHit) || [];
+						lines.push(selfHit.length ? `  ✗ 硬保护命中(不得写入): ${selfHit.map((h) => `${h.name}@${h.key}`).join("; ")}` : "  硬保护: 未命中");
+						lines.push(mainHit.length ? `  ⚠ 主会话核心工具将不可见(保存须 confirmProtected): ${mainHit.map((h) => h.line).join("; ")}` : "  主会话核心工具: 无不可见");
+						const ctxH = (v.protection && v.protection.contextHits) || [];   /* [二审 S1] 上下文核心保护集命中(不得写入) */
+						if (ctxH.length) lines.push(`  ✗ 上下文名单命中核心保护集(不得写入, 与保存同拒): ${ctxH.join("; ")}`);
+						const mhe = (v.protection && v.protection.mainHitExisting) || [], skb = (v.protection && v.protection.selfHitByKeepOnly) || [];
+						/* 同一件对多个 preset 各报一次 ⇒ 按名去重、排序并标件数 */
+						if (mhe.length) { const names = [...new Set(mhe.map((h) => h.name))].sort(); lines.push(`  ℹ 保存前就不可见的主会话核心工具(本次不新致, 不需确认) 共 ${names.length} 件: ${names.join(",")}`); }
+						if (skb.length) lines.push(`  ℹ keep-only 域 preset 的 dtg 自身工具不可见(走名单制, 不拒存): ${skb.map((h) => `${h.name}@${h.preset}`).join("; ")}`);
+						const pb = (v.lock && v.lock.pendingBypass) || [];
+						if (pb.length) lines.push(`  ⚠ lock pending 绕过: ${pb.map((h) => `${h.name}@${h.key}`).join("; ")}`);
+						/* [作用域裁决] 已有凭据的 pending 落点(不算绕过)与 pending 件在各作用域的裁决状态 */
+						const rp = (v.lock && v.lock.ruledPlacements) || [];
+						if (rp.length) lines.push(`  ℹ 已有裁决凭据的 pending 落点(不算绕过): ${rp.map((h) => `${h.name}@${h.key}(经 ${h.by?.scope}@${h.by?.preset}, ${h.by?.via})`).join("; ")}`);
+						const sc = (v.lock && v.lock.scoped) || null;
+						if (sc && sc.total) {
+							lines.push(`  lock 作用域裁决: 待裁决 ${sc.total} 件${sc.truncated ? `(只列前 ${(sc.items || []).length} 件)` : ""}`);
+							for (const it of sc.items || []) lines.push(`    ${it.name}: 已放行 [${(it.allowedIn || []).join(", ") || "无"}]; 已禁用 [${(it.deniedIn || []).join(", ") || "无"}]; 未裁决 [${(it.rest || []).join(", ") || "无"}]`);
+						}
+						for (const r of v.tierReasons || []) lines.push(`  档位依据: ${r}`);
+						for (const n of v.notes || []) lines.push(`  备注: ${n}`);
+						lines.push(`  生效: ${v.takesEffect}; 当前配置 hash=${v.baselineHash || "(无)"}`);
+						lines.push("  以上为估算(注册面与 lock 随时变); 是否真生效以 explain_gate 为准。本工具只读, 不落盘。");
+						return [{ type: "text", text: lines.join("\n") }];
+					} catch (e) { return [{ type: "text", text: "[preview_gate] render 失败: " + String(e) }]; }
 				},
-				async execute(args, exec) {
-					try { return previewGateCompute(args?.draft, (args && args.preset !== undefined && args.preset !== null) ? args.preset : currentPreset(exec?.agent), { scope: args?.scope }); }
-					catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
-				},
-			}, "preview_gate");
+			},
+			async execute(args, exec) {
+				try {
+					const preset = (args && args.preset !== undefined && args.preset !== null) ? args.preset : currentPreset(exec?.agent);
+					const out = previewGateCompute(args?.draft, preset, { scope: args?.scope, draftPath: args?.draftPath });
+					/* [草稿入参] 草稿不可用 ⇒ 留一行日志(含 reason 与路径; 不回显文件内容) */
+					if (out && out.ok !== true && typeof out.draftReason === "string") log(`preview_gate 草稿不可用(${out.draftReason}): ${args?.draftPath ? `路径 ${String(args.draftPath).slice(0, 260)}; ` : (args?.draft === undefined ? "未给草稿; " : "内联草稿; ")}${String(out.error || "").slice(0, 200)}`);
+					return out;
+				} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+			},
+		}, "preview_gate");
 			log("preview_gate 工具已注册(模型侧写前仿真, 只读)");
 			return () => disposeRegistration(reg);
 		} catch (e) { warn("preview_gate 注册失败(写前仿真不可用, 不影响裁剪): " + String((e && e.message) || e)); return () => {}; }

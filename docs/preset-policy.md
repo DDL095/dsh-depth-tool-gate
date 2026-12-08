@@ -193,7 +193,8 @@ MCP server 一升级就得重抄 —— 这是不可持续的配置形态。
 
 ```
 最终 deny 集 = (baseline_deny ∪ pending ∪ preset_extra_deny[p])
-                ∖ preset_allow[p]                 ← 存量：子代侧豁免（语义不变）
+                ∖ (preset_allow[p] ∪ preset_extra_allow[p])
+                                 ← 存量：子代侧豁免（语义不变）＋ 子代专属豁免（不参与主会话回落，§10.6）
                 ∪ preset_rules[p].deny             ← 新增：显式禁用（无豁免）
                 ∖ (preset_rules[p].exempt 含 "auto" ? pending : ∅)
 ```
@@ -201,7 +202,8 @@ MCP server 一升级就得重抄 —— 这是不可持续的配置形态。
 | | `preset_allow` / `main_preset_allow`（存量） | `preset_rules`（新增） |
 |---|---|---|
 | 作用 | 旧通道的豁免 / 正面清单 | 显式禁用 + 自动机制豁免 + 可选严格面 |
-| 是否被 §10 拆键影响 | 是（`main_preset_allow` 显式化） | 否 |
+| 是否被 §10 拆键影响 | 是（`main_preset_allow` 显式化；`preset_extra_allow` 只给子代、永不回落，§10.6） | 否 |
+| 子代@X 的专属豁免 | `preset_extra_allow[p]`（与 `preset_allow[p]` 并集做减法；主会话取值链不读它） | — |
 | 优先级 | 存量语义**先算**，`preset_rules.deny` **后叠加**（最强者胜） | — |
 
 ⇒ 两条线并存期行为可预测：**`preset_rules.deny` 永远赢**（它代表用户最新、最明确的意图）。
@@ -390,6 +392,7 @@ golden(preset, depth) = { effective: string[], denied: string[], missing: string
 | `baseline_deny`（全局） | 保留 | 底线闸不降级（v0.13.4 P0-B 的 fail-loud 是安全修复） |
 | `preset_allow`（子代=豁免 / 主=keep-only，双语义） | 拆键（§10）：子代侧语义**逐字不变**；主会话侧回落读改为**显式告警 + 面板一键拆分** | ★ 裁决③ 本期解决 |
 | `preset_extra_deny`（无条件叠加） | 保留 | 语义与豁免权分离 |
+| `preset_extra_allow`（子代@X 专属豁免，与 `preset_allow` 并集做减法） | 保留：永不参与主会话回落；「子代 × X」的裁决放行写这里 | 与 §10 拆键互补 |
 | `main_deny` / `main_preset_allow` | 保留 | 主会话侧不变 |
 | `capabilities`（组装面） | 保留 | 与 preset 面独立；标签表、派发与回执的完整规则见 `composed-dispatch.md` |
 | lock `pending`（全域无差别） | **pending 域收窄为 global**；preset 层新名标 `state:"preset"` 只记账 | ★ P0 |
@@ -463,19 +466,23 @@ golden(preset, depth) = { effective: string[], denied: string[], missing: string
 |---|---|---|---|
 | `preset_allow[p]` | 子代（depth>0） | 对 `baseline_deny ∪ pending` 的**豁免集**（现状语义，逐字保真） | 黑名单弱 |
 | `main_preset_allow[p]` | 主会话（depth0） | **keep-only 正面清单**（现状语义，逐字保真） | keep-only 强 |
+| `preset_extra_allow[p]` | 子代（depth>0） | 子代@X 的**专属豁免集**：与 `preset_allow[p]` 并集做减法；**主会话取值链不读它**（不参与回落） | 黑名单弱 |
+
+**只给子代豁免、不动主会话 ⇒ 写 `preset_extra_allow[p]`**（落键前先判该 preset 对主会话的制式，见 §10.6）。`preset_extra_deny` 同样一键两义：子代@X 的加裁，兼作主会话@X 角色加裁的回落来源（`main_preset_extra_deny[p]` 缺省时）。
 
 **语义不变：`resolveMainAllow` 在没配 `main_preset_allow[p]` 时仍回落读 `preset_allow[p]` 当该主会话的 keep-only 清单，并记 `allow-fallback` 告警（迁移期行为见 §10.3）。拆键是把两份语义显式分开的手段，不是语义变更。**
 
 ### 10.3 迁移期兼容（双读→单读的安全过渡）
 
-不能直接砍回落 —— 生产 `preset_allow` 有 6 个键，其中 `cordis-router` 只配了共用键、
-没配 `main_preset_allow`（`config.json:283-303`）。直接取消回落 ⇒ router 主会话面**突然变 19 件**。
+不能直接砍回落 —— 生产 `preset_allow` 配了多个 preset，其中一部分只配了共用键、
+没配 `main_preset_allow`。直接取消回落 ⇒ 这些 preset 的主会话面**突然变宽**（失去 keep-only）。
 
-> ★ **状态更新（2026-11-15）**：`cordis-router` **已完成拆分** —— `main_preset_allow["cordis-router"]`
-> 已配齐（20 件），故该 preset 不再回落共用键，`allowFallbacks()` 对账面板里也不再列为
-> 「双语义回落」。当前仍在回落的只剩 5 个域 preset（`illus-deep` / `aigen-deep` /
-> `ppt-deep` / `excel-deep` / `word-deep`）—— 它们是**正向白名单**语义（豁免域工具为主），
-> 与 router 的编排面性质不同，拆分与否由各自面内容决定。
+> ★ **状态（以生产配置为准）**：`aigen-deep` / `paint-deep` / `gallery-deep` / `cordis-router`
+> **已拆分**（两键都配），不再回落共用键，对账面板里也不再列为「双语义回落」；
+> `illus-deep` / `ppt-deep` / `excel-deep` / `word-deep` / `cua-deep` **仍在回落** ——
+> 它们是**正向白名单**语义（豁免域工具为主），与 router 的编排面性质不同，拆分与否由各自面内容决定。
+> 名单会随配置变：判据恒为「配了 `preset_allow[p]` 且没配 `main_preset_allow[p]`」，
+> 以面板「⚠ 主会话回落共用键」标记与台账 `allow-fallback` 事件为准，不以本文的名单为准。
 > ★ 拆分后子代侧与主会话侧**可以不同名单**：本仓已用这一能力把 `ask_user_question`
 > 只留在主会话侧（子代不许直接问用户），同时主会话侧多带 `describe_tools`。
 
@@ -493,7 +500,8 @@ golden(preset, depth) = { effective: string[], denied: string[], missing: string
 
 | preset | 子代面 | 主会话面 | 与 v0.14.5 差异 |
 |---|---|---|---|
-| 已拆分（`main_preset_allow` 已配） | `baseline∪pending − preset_allow[p] ∪ extra` | keep-only `main_preset_allow[p]` | 无（拆分前后同源同义） |
+| 已拆分（`main_preset_allow` 已配） | `baseline∪pending − (preset_allow[p] ∪ preset_extra_allow[p]) ∪ extra` | keep-only `main_preset_allow[p]` | 无（拆分前后同源同义） |
+| 只配 `preset_extra_allow[p]` | 同上 | 不受影响（主会话取值链不读它，制式不变） | 无 |
 | 未拆分 | 同上 | keep-only `preset_allow[p]`（回落，告警） | 无（回落即保真） |
 | 两者都无 | `baseline∪pending ∪ extra` | `main_deny` 制（无正面清单） | 无 |
 
@@ -507,6 +515,28 @@ golden(preset, depth) = { effective: string[], denied: string[], missing: string
 | I9 | 拆分动作前后，同一 preset 的主会话有效面**逐件一致** | 篡改拆分实现 → 转红 |
 | I10 | 未拆分的 preset 主会话仍回落且**必发告警**（不静默） | 删告警分支 → 转红 |
 | I11 | 子代侧 `preset_allow` 语义**不变**（豁免 baseline/pending，不裁面外件） | 改子代合成规则 → 转红 |
+| I12 | `preset_extra_allow[p]` 不参与主会话回落：配上它前后，主会话@p 的有效面逐件一致 | 让 `resolveMainAllow` 读它 → 转红 |
+| I13 | 经裁决通道做「子代 × p」放行后，除子代@p 外每个角色的有效面逐件一致；「主会话 × 回落中的 p」放行先拆分再写 | 改落键或去掉拆分 → 转红 |
+
+### 10.6 一键两用的辨析与子代专属豁免键
+
+`preset_allow` 一键两用：同一张表，子代侧是豁免，主会话侧（回落读）是 keep-only 名单。落键前先判该 preset 对主会话的制式：
+
+| preset X 对主会话的制式 | 判定（按 `resolveMainAllow` 的取值顺序） | 主会话@X 的正面清单来源 | 子代@X |
+|---|---|---|---|
+| 严格面 | `preset_rules[X].allow` 是数组 | 它 | 不读严格面（负面清单制 / `preset_deny` 最小面） |
+| 已拆分 | 上者缺省，`main_preset_allow[X]` 是数组 | 它 | 同上 |
+| 回落中 | 上两者都缺，`preset_allow[X]` 是数组（台账 `allow-fallback`，面板标 ⚠跨层） | 回落读 `preset_allow[X]` | 同上 |
+| 负面清单制 | 三者都缺 | 无正面清单 | 同上 |
+
+| 想表达 | 写哪个键 | 不要写 |
+|---|---|---|
+| 只给子代@X 豁免，主会话@X 不动 | `preset_extra_allow[X]`（子代专属豁免，永不参与主会话回落） | 回落中的 `preset_allow[X]`（会同时扩大主会话的 keep-only） |
+| 给主会话@X 定正面清单 | `main_preset_allow[X]` | 回落中的 `preset_allow[X]`（会同时扩大子代豁免） |
+| 给子代@X 加禁，且主会话@X 的面不变 | `preset_extra_deny[X]`，**并**配 `main_preset_extra_deny[X]`（把主会话的角色加裁物化；否则回落让主会话@X 也丢这些件） | 只写 `preset_extra_deny[X]`（主会话@X 经回落同样丢这些件） |
+| 给主会话@X 加禁 | `main_preset_extra_deny[X]` | — |
+
+**裁决通道自动拆分 / 物化。** 面板「⚖ 按作用域裁决」与 `scripts/config-revise.mjs rule` 对「主会话 × X」放行时，X 若仍在回落，先拆分（`main_preset_allow[X] = preset_allow[X]`）再把名字加进 `main_preset_allow[X]`；对「主会话 × X」禁用时，X 的角色加裁若正经回落生效，先物化（`main_preset_extra_deny[X] = preset_extra_deny[X]`）再加名。「子代 × X」放行一律写 `preset_extra_allow[X]`，不碰双语义的 `preset_allow[X]`。流程见《配置修订规范》第 6 节。
 
 ---
 

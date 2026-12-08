@@ -42,6 +42,12 @@
  *     ② 新增「🏠 插件总览」页签(排在最前): 能力面静态表(表头 + 10 行, 与 README「核心机制」同口径) + 「复制修订委托提示词」
  *        (模板逐字取自规格; <dtg 根目录> 由宿主 textOverrideInfo().doc 的绝对路径推导; 剪贴板不可用 ⇒ 全选 + 提示手动复制)。
  *     能力位 config_safety / overview(与宿主 CLIENT_APIS_SUPPORTED 两处同步)。
+ *   [v0.20.0] 待裁决件的作用域裁决(规格 dtg-0.20.0-design §3.C.10; 宿主契约 = rule 的 opts.scope / opts.preset):
+ *     ① 「🚦 闸门与发现」: pending 行加作用域裁决状态 + 「⚖ 按作用域裁决」入口; 新增「⚖ 按作用域裁决」展开区(层级 主会话 / 子代 × 范围 全局 / 某个 preset × 放行 / 禁用)
+ *        与放行确认框。四个快捷键原样保留 = 全局范围的裁决(同一份代码; 只有 preset 范围才带 scope / preset 调宿主)。
+ *     ② 「👥 子代理按角色」: 待裁决件取消勾选 = 按作用域放行(子代@本角色 ⇒ preset_extra_allow[本角色]); 高级区加 preset_extra_allow 的 JSON 编辑器。
+ *     ③ 「🔍 生效面预览」: 待裁决件行显示 🆕 徽标与各作用域裁决; ④ 总览页键表 / 「名单键读法」/ 委托提示词模板(plan --draft-out + preview_gate draftPath)。
+ *     能力位 scoped_rule(宿主未上报 ⇒ 新控件不渲染, 四个快捷键照常)。用户只选「层级 × 范围」, 落键由宿主按该角色的制式决定。
  * 每件工具带来源与说明(数据驱动, 见 originOf); 叙事版裁决理由见仓库内
  *   docs/tool-annotations.md(不随面板下发, 面板不再内置该表)。
  * 纯 DOM/React.createElement 构建, 零 innerHTML(同 dfile-menu 安全范式)。 */
@@ -70,14 +76,14 @@ window.__ModuleLoader__.load({
 	factory: (require) => {
 		/* 版本镜像(见文件头注释)。★ 必须声明在 factory 内: 顶层 const 是全局词法绑定, 同一页面第二次执行本脚本(插件管理页
 		 * 的「同步本页面」/ 热重载)即重复声明 ⇒ 整个脚本不执行 ⇒ 宿主报 loaded without registering(2026-11-26 生产实测) */
-		const CLIENT_VERSION = "0.19.2";
+		const CLIENT_VERSION = "0.20.0";
 		/* [v0.18.4] 面板**所需**的宿主接口能力位(R17: 版本徽标按能力位判「宿主待重启」)。
 		 * ★ 判据: 宿主 status 下发的 client_apis 覆盖这里全部 ⇒ 宿主已支持面板要的一切 ⇒ 不提示待重启;
 		 *   缺任一项 ⇒ 宿主没重启到能支持该能力的代码 ⇒ 提示并点名缺哪项。
 		 *   ★ 与 host.v2.mjs 的 CLIENT_APIS_SUPPORTED 必须逐项一致(探针 probe-panel-version 断言)。
 		 *   ★ 纯 client 新功能(不依赖宿主新能力)不需要加位 —— 加了会让纯面板升版误报「待重启」。 */
 		/* ★ [v0.19.2] 数组须保持「单行、每项 "名字"、逗号+空格分隔」的字面形态: 探针按 /const CLIENT_APIS = \[([^\]]*)\]/ 取值并与宿主逐项同序比对。 */
-		const CLIENT_APIS = ["ctx_gate", "ctx_role", "cap_tags", "text_override", "config_safety", "overview"];   /* text_override = [text-override] 文案覆盖只读页签(依赖宿主 textOverrideInfo); config_safety = [v0.19.2] 保存加固(依赖宿主 save 的 preview / expectHash / confirmProtected 契约 + status.hash); overview = [v0.19.2] 插件总览页(依赖宿主 textOverrideInfo().doc 的绝对路径推导 <dtg 根目录>) */
+		const CLIENT_APIS = ["ctx_gate", "ctx_role", "cap_tags", "text_override", "config_safety", "overview", "scoped_rule"];   /* text_override = [text-override] 文案覆盖只读页签(依赖宿主 textOverrideInfo); config_safety = [v0.19.2] 保存加固(依赖宿主 save 的 preview / expectHash / confirmProtected 契约 + status.hash); overview = [v0.19.2] 插件总览页(依赖宿主 textOverrideInfo().doc 的绝对路径推导 <dtg 根目录>); scoped_rule = [v0.20.0] 待裁决件按作用域裁决(依赖宿主 rule 的 opts.scope / opts.preset 契约; 宿主未上报该位 ⇒ 新控件不渲染, 旧快捷键照常) */
 		/* 命名说明: CLIENT_APIS = 面板**所需**的宿主能力位(所需, 非宿主已支持)。 */
 		/* ── [v0.19.1] 「主会话治理」总开关(配置键 main_gate)的文案与取值 ─────────────────────
 		 * ★ 文案集中在这一张表里(本文件现行做法 = 文案内联在用点; 新增文案在此收拢), 便于日后整体抽取到 locale。
@@ -277,9 +283,10 @@ window.__ModuleLoader__.load({
 	 *   ★ 每行独占一行且不以 [[ 开头 —— 探针靠单行 `[[…]]` 字面量定位页签列表, 本表不得被误认。
 	 *   ★ 改 config.default.json 键集 / 各规范文档名 / 能力面 ⇒ 同步本表(规范「改 X 必须同步 Y」清单)。 */
 	const OVERVIEW_HEAD = ["能力面", "一句话", "改哪个键 / 文件", "走哪份规范", "生效时点"];
+	/* [v0.20.0] 键列随配置键集同步: 新增 preset_extra_allow(子代专属豁免, 不参与主会话回落); 「新工具闸门 lock」行按作用域裁决改写(与规范 §6 总览表逐字一致)。 */
 	const OVERVIEW_ROWS = [
-		["负面名单闸门", "按名单裁主会话 / 子代工具", "`main_deny` `main_preset_allow` `main_preset_extra_deny` `baseline_deny` `preset_allow` `preset_extra_deny` `preset_rules`", "配置修订规范 + adjustment-guide", "新建会话 / 子代理即时"],
-		["新工具闸门 lock", "新出现的全局层工具默认拦子代，裁决后放行", "`depth-tool-gate.lock.json`（面板按钮 / `rule-allow-tool.mjs`）、`autoDenyNew`", "adjustment-guide", "新建子代理即时"],
+		["负面名单闸门", "按名单裁主会话 / 子代工具", "`main_deny` `main_preset_allow` `main_preset_extra_deny` `baseline_deny` `preset_allow` `preset_extra_allow` `preset_extra_deny` `preset_rules`", "配置修订规范 + adjustment-guide", "新建会话 / 子代理即时"],
+		["新工具闸门 lock", "新出现的全局层工具默认拦子代；按作用域裁决(主会话 / 子代 × 全局 / preset)，裁决写配置名单键、lock 留凭据", "`depth-tool-gate.lock.json`（面板按钮 / `config-revise.mjs rule` / `rule-allow-tool.mjs`）、`autoDenyNew`、`preset_extra_allow`", "配置修订规范 + adjustment-guide", "新建子代理即时"],
 		["preset 访问控制", "禁某 preset 作派单目标", "`preset_deny`", "配置修订规范", "即时"],
 		["动态工具面组装", "按能力标签临时组最小面", "`dispatch_composed(capabilities)`、`capabilities`", "composed-dispatch", "派单时"],
 		["角色化引导", "子代理通用铁律 + 岗位引导", "`agents-briefs/*.md`、preset 的 `config.brief`", "AGENTS-STYLE「子代理引导」", "**需重启宿主**"],
@@ -287,17 +294,18 @@ window.__ModuleLoader__.load({
 		["上下文控制面", "`section:` / `context:` / 自有层工具的段作废与隐藏", "上述名单键里的带前缀条目", "context-gate 文档 + 配置修订规范", "新建 agent 即时；重载自愈"],
 		["工具文案覆盖", "只换发给模型的 description 文本", "`tool_text_override`", "tool-text-override.md", "新建 agent 即时"],
 		["可视化面板", "观察、预览、应急调整（保存留痕）", "—", "panel-guide", "—"],
-		["只读诊断", "`explain_gate` 归因；`preview_gate` 按会话类型分层做写前仿真；`describe_tools` / `list_agent_presets` 自描述", "—", "本规范", "—"],
+		["只读诊断", "`explain_gate` / `preview_gate`(写前仿真, 按会话类型分层) / `describe_tools` / `list_agent_presets`", "—", "本规范", "—"],
 	];
-	/* 「复制修订委托提示词」模板: **逐字**取自规格 §5.2。只有 <dtg 根目录> 一个占位由面板按宿主下发的文档路径替换;
-	 * 其余 <…> 占位(意图 / 键名 / 预期效果)由用户或 agent 填。 */
+	/* 「复制修订委托提示词」模板: **逐字**取自《配置修订规范》§5(探针 probe-release-docs 与 probe-panel-config-safety 两处逐字比对)。只有 <dtg 根目录> 一个占位由面板按宿主下发的文档路径替换;
+	 * 其余 <…> 占位(意图 / 键名 / 预期效果 / 草稿文件)由用户或 agent 填。
+	 * [v0.20.0] 第 4 步改走文件: plan --draft-out 把草稿落盘, preview_gate 用 draftPath 直接读 —— 不再要求把草稿抄进上下文。 */
 	const REVISION_ROOT_PLACEHOLDER = "<dtg 根目录>";
 	const REVISION_PROMPT_TEMPLATE = [
 		"请按 dsh-depth-tool-gate 的《配置修订规范》帮我修订 dtg 配置。",
 		"1. 先完整读 " + REVISION_ROOT_PLACEHOLDER + "/docs/config-revision-guide.md；涉及工具说明文本时再读 docs/tool-text-override.md。",
 		"2. 我的意图：<想达成什么，针对哪个 preset / 哪类 agent>",
 		"3. 授权范围：仅限本次、仅限这些键：<键名>；预期效果：<一句话>",
-		"4. 流程：读现状（配置 + explain_gate）→ 写候选 patch → 用 scripts/config-revise.mjs plan 取 --expect-hash 与 previewDraft → 把 previewDraft 交给 preview_gate 做写前仿真（按会话类型分层输出各角色将可见的工具与变化，取最高档）并汇报影响面与档位 → 档位为 high 时派全新子代理独立审查并出具审查结论文件 → 用 apply --expect-hash … --auth \"<我的授权原话>\" --session <会话 id> 写入（high 档带 --review-file）→ 由我新开同 preset 会话后用 explain_gate 验证 → 报告结果与账本条目。",
+		"4. 流程：读现状（配置 + explain_gate）→ 写候选 patch → 用 scripts/config-revise.mjs plan --draft-out <草稿.json> 取 --expect-hash 并把草稿落盘 → 把草稿路径交给 preview_gate 的 draftPath 做写前仿真（核对 draftSource.sha 与 plan 的 draftHash；按会话类型分层输出各角色将可见的工具与变化，取最高档）并汇报影响面与档位 → 档位为 high 时派全新子代理独立审查并出具审查结论文件 → 用 apply --expect-hash … --auth \"<我的授权原话>\" --session <会话 id> 写入（high 档带 --review-file）→ 由我新开同 preset 会话后用 explain_gate 验证 → 报告结果与账本条目。",
 		"5. 禁止：不手编 lock、不改 enabled、不用 allow 类键绕过 pending、不碰本范围之外的键、不用 scripts/config-revise.mjs 以外的方式写运行位配置；取不到我的明确授权就停下来问我。",
 	].join("\n");
 	/* 复制按钮「已复制 / 复制失败」反馈的停留时长(初版占位值, 待审视: 够看清、又不至于盖住按钮本名太久)。 */
@@ -511,6 +519,13 @@ window.__ModuleLoader__.load({
 			else rules[preset] = cur;
 			return { ...d, preset_rules: rules };
 		}
+
+										/* [v0.20.0] 改草稿里的 preset_extra_allow(子代专属豁免; 高级区 JSON 编辑器用): 空对象 ⇒ 从草稿删键
+	 * (不无故给配置添空键; 与 load 的「配置里有才带」同一口径)。 */
+	function setPresetExtraAllow(d, v) {
+		if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length) return { ...d, preset_extra_allow: v };
+		const next = { ...d }; delete next.preset_extra_allow; return next;
+	}
 
 										/* ── [v0.18.0] 角色页的上下文治理条目(段 / 动态上下文 / 自有层工具)按角色勾选 ──────────────
 		 * ★ 与工具走**同一套角色名单通道**(宿主把整份负面名单交给上下文规则派生, 不另起通道):
@@ -790,6 +805,177 @@ window.__ModuleLoader__.load({
 		const o = (opts && typeof opts === "object") ? opts : {};
 		return { names: [...names], action: "deny", target: "main_deny", ...(Object.keys(o).length ? { opts: { ...o } } : {}) };
 	}
+
+	/* ── [v0.20.0] 待裁决件的作用域裁决(面板侧纯函数与文案; 宿主契约 = gateSvc.rule 的 opts.scope / opts.preset) ──────────
+	 * 用户只选「层级(主会话 / 子代) × 范围(全局 / 某个 preset)」+ 动作(放行 / 禁用); 落键由宿主按该角色的制式决定:
+	 *   主会话 × 全局:         放行 = 无动作(该作用域对新工具默认可见); 禁用 = main_deny(与「🧭 主会话禁」同一条路径);
+	 *   主会话 × 名单制 X:     放行 = main_preset_allow[X](X 仍在回落 preset_allow 时先拆分); 禁用 = 仅记录(默认已不可见);
+	 *   主会话 × 负面清单制 X:  放行 = 无动作(默认可见); 禁用 = main_preset_extra_deny[X](角色加裁正经回落生效时先物化);
+	 *   子代 × 全局:           放行 = 只消 pending; 禁用 = baseline_deny(与「🚫 子代理禁」同一条路径);
+	 *   子代 × 任意 X:         放行 = preset_extra_allow[X](子代专属豁免, 不参与主会话回落); 禁用 = 件对该角色的子代本就可见时实写
+	 *                           (子代专属豁免 / 共用正面清单 / 角色加裁键, 分流见 scopedPlan), 否则仅记录。
+	 * 面板按同一张表给出**预估落键**(说明行与确认框用); 实际落键以宿主返回的 key / splitFirst / materializeFirst 为准。
+	 * ★ 全局范围的裁决复用面板既有的两条路径(不另写); preset 范围才带 scope / preset 调宿主。
+	 * ★ 文案不说「扩张」: 一律说「该作用域的工具面将扩大」「新增可见」。 */
+	const SCOPED_RULE_API = "scoped_rule";   /* 宿主能力位: status.client_apis 含它才渲染新控件 */
+	/* 宿主是否上报某个能力位: ★ 只认 status.client_apis 里的显式声明 —— 字段缺席 = 旧宿主 = 不支持(不退看别的字段: 有 hash 的旧宿主同样没有该能力)。 */
+	const hostApiBit = (data, bit) => !!(data && Array.isArray(data.client_apis) && data.client_apis.map(String).includes(bit));
+	/* 主会话@X 正面清单的来源(镜像宿主 resolveMainAllow 的取值链, 与 roleEffectiveAllow 同源):
+	 *   "rules" = 严格面 preset_rules[X].allow > "mpa" = main_preset_allow[X] > "fallback" = 回落共用键 preset_allow[X]; null = 负面清单制(无正面清单)。
+	 * ★ "mpa" 只看键在不在(是不是数组): 显式空清单 [] 同样是 keep-only、不回落 —— 与宿主运行时取法一致(resolveMainAllow 取第一个是数组的候选)。
+	 *   不按「保存后归一」判: 空清单保存时会被丢弃是草稿保存语义, 不是运行时语义(那两处另有各自的处理与警示)。 */
+	function mainAllowSource(d, preset) {
+		const rec = objOf(d && d.preset_rules)[preset];
+		if (rec && roleRulesValid(rec) && Array.isArray(rec.allow)) return "rules";
+		if (Array.isArray(objOf(d && d.main_preset_allow)[preset])) return "mpa";
+		return Array.isArray(objOf(d && d.preset_allow)[preset]) ? "fallback" : null;
+	}
+	/* [显式空清单引导] 主会话正面清单是显式空清单(main_preset_allow[preset] 为 [])时, 主会话@该角色放行一件会让插件自身工具从可见变不可见,
+	 * 宿主按作用域纯度拒绝(scope-not-pure)。只对这一种拒绝追加一句去向引导; 其它 scope-not-pure 不追加。纯函数, 便于探针断言。 */
+	function emptyMainListGuide(reason, d, preset) {
+		if (reason !== "scope-not-pure" || !preset) return "";
+		const list = objOf(d && d.main_preset_allow)[preset];
+		if (!Array.isArray(list) || list.length !== 0) return "";
+		return "💡 该角色的主会话正面清单是显式空清单: 单件放行会让插件自身工具从可见变不可见, 故被拒; 请到「🧭 主会话与访问」页该角色的表里直接编辑这份清单。";
+	}
+	/* 作用域显示名: "子代@sci-lite" / "主会话@cordis-router" / "子代 × 全局" / "主会话 × 全局" */
+	const scopeLabel = (scope, preset) => (scope === "main" ? "主会话" : "子代") + (preset ? "@" + preset : " × 全局");
+	/* 作用域裁决的面板侧预估(纯函数, 便于探针断言):
+	 *   current = 该作用域对新工具的现状; allow / deny = { ok(该动作在此格是否有意义), key(预估落键; null = 不写配置), why, splitFirst?, materializeFirst?, strict?, stateOnly?, redundant?, record? } */
+	/* 子代禁用为什么要分「记录型 / 实写」: 件对该角色的子代本就可见时(在子代专属豁免 / 共用正面清单 / 角色清单里, 或该角色豁免了自动发现闸门), 禁用是真写名单; 否则只留凭据。
+	 * 返回该件的可见来源: "pea"(子代专属豁免) / "pa"(共用正面清单) / "rules"(角色清单) / "exempt"(角色豁免了自动发现闸门) / ""(本就不可见)。纯函数。 */
+	function childVisibleVia(d, preset, name) {
+		const p = preset;
+		if (arrList(objOf(d && d.preset_extra_allow)[p]).includes(name)) return "pea";
+		if (arrList(objOf(d && d.preset_allow)[p]).includes(name)) return "pa";
+		const rec = objOf(d && d.preset_rules)[p];
+		if (rec && roleRulesValid(rec) && Array.isArray(rec.allow) && rec.allow.includes(name)) return "rules";
+		if (rec && roleRulesValid(rec) && Array.isArray(rec.exempt) && rec.exempt.includes("auto")) return "exempt";
+		return "";
+	}
+	/* 主会话@该角色的负面加裁是否仍在回落共用键(没配自己的 main_preset_extra_deny[X]) ⇒ 子代往共用键写加裁前, 宿主会先把主会话自己的键物化出来 */
+	function mainDenyFallsBack(d, preset) {
+		return mainAllowSource(d, preset) === null && !Array.isArray(objOf(d && d.main_preset_extra_deny)[preset]);
+	}
+	function scopedPlan(d, scope, preset, names) {
+		const layer = scope === "main" ? "main" : "child";
+		const p = typeof preset === "string" ? preset : "";
+		const visibleByDefault = { ok: false, why: "该作用域对新工具默认可见, 无需放行" };
+		const recordDeny = { ok: true, key: null, record: true, why: "该作用域对新工具默认已不可见, 禁用只记录裁决、不改任何名单" };
+		if (layer === "main") {
+			if (!p) return { scope: layer, preset: "", style: "global", current: "新工具对主会话默认可见", allow: visibleByDefault, deny: { ok: true, key: "main_deny" } };
+			const src = mainAllowSource(d, p);
+			if (src !== null) return { scope: layer, preset: p, style: "keep-only", current: "该角色走名单制(有正面清单): 不在清单的新工具默认不可见", allow: { ok: true, key: (src === "rules" ? "preset_rules[" + p + "].allow" : "main_preset_allow[" + p + "]"), splitFirst: src === "fallback", strict: src === "rules" }, deny: recordDeny };
+			const ownRaw = objOf(d && d.main_preset_extra_deny)[p];
+			const shared = arrList(objOf(d && d.preset_extra_deny)[p]);
+			return { scope: layer, preset: p, style: "deny-list", current: "该角色走负面清单制(无正面清单): 新工具默认可见", allow: visibleByDefault, deny: { ok: true, key: "main_preset_extra_deny[" + p + "]", materializeFirst: !Array.isArray(ownRaw) && shared.length > 0 } };
+		}
+		if (!p) return { scope: layer, preset: "", style: "global", current: "待裁决件对子代默认不可见", allow: { ok: true, key: null, stateOnly: true }, deny: { ok: true, key: "baseline_deny" } };
+		const rec = objOf(d && d.preset_rules)[p];
+		const exemptAuto = !!(rec && roleRulesValid(rec) && Array.isArray(rec.exempt) && rec.exempt.includes("auto"));
+		const res = { scope: layer, preset: p, style: "pending", current: exemptAuto ? "该角色豁免了自动发现闸门(exempt=auto): 待裁决件对其子代本就可见" : "待裁决件对该角色的子代默认不可见", allow: { ok: true, key: "preset_extra_allow[" + p + "]", ...(exemptAuto ? { redundant: true } : {}) }, deny: recordDeny };
+		/* 禁用是记录型还是实写, 取决于选中的件对该角色的子代是否本就可见(见 childVisibleVia); 可见 ⇒ 实写, 否则只留凭据。真实落键以宿主返回为准。 */
+		const via = (Array.isArray(names) ? names : []).map((n) => childVisibleVia(d, p, n)).find((v) => v) || (exemptAuto ? "exempt" : "");   /* 不带件名时按角色级豁免兜底 */
+		if (via === "pea") res.deny = { ok: true, key: "preset_extra_allow[" + p + "]", revoke: true };
+		else if (via === "pa") res.deny = { ok: true, key: "preset_allow[" + p + "]", ...(mainAllowSource(d, p) === "fallback" ? { splitFirst: true } : {}) };
+		else if (via === "rules") res.deny = { ok: true, key: null, unknownKey: true };
+		else if (via === "exempt") res.deny = { ok: true, key: "preset_extra_deny[" + p + "]", ...(mainDenyFallsBack(d, p) ? { materializeFirst: true } : {}) };
+		return res;
+	}
+	/* 预估落键的一句话说明(说明行与确认框共用)。 */
+	function scopedKeyNote(act, preset) {
+		if (!act || !act.ok) return "";
+		const p = preset ? "[" + preset + "]" : "";
+		if (act.record) return "仅记录裁决(不改任何名单): 该作用域对新工具默认已不可见";
+		if (act.stateOnly) return "只把待裁决标记改为已裁决(不写配置; 两层都保留可见)";
+		if (act.unknownKey) return "该件对本角色的子代可见(在角色清单里) ⇒ 禁用是实写; 落键以宿主返回为准";
+		if (act.revoke) return "该件在子代专属豁免名单里(子代本就可见) ⇒ 从名单移除, 子代面缩小; 其它角色不受影响";
+		if (act.splitFirst) return "该角色仍在回落共用键 preset_allow" + p + " ⇒ 先拆分: main_preset_allow" + p + " ← preset_allow" + p + "(主会话面不变)";
+		if (act.materializeFirst) return "该角色的角色加裁正经回落生效 ⇒ 先物化: main_preset_extra_deny" + p + " ← preset_extra_deny" + p + "(面不变)";
+		if (act.strict) return "该角色启用了严格正面清单 ⇒ 直接写入 preset_rules" + p + ".allow(不经 main_preset_allow)";
+		if (act.redundant) return "该角色豁免了自动发现闸门, 这些工具对其子代本就可见(写入只是留下明确豁免)";
+		if (act.key === "preset_extra_allow" + p) return "子代专属豁免, 不参与主会话回落; 其它角色的子代仍被拦";
+		if (act.key === "main_preset_allow" + p) return "主会话的 keep-only 清单; 子代不受影响";
+		if (act.key === "preset_allow" + p) return "该件在共用正面清单里(子代本就可见) ⇒ 从清单移除, 子代面缩小";
+		if (act.key === "main_deny") return "之后创建的主会话不可见; 待裁决标记一并消除, 子代同时放行; 官方核心工具会先弹确认";
+		if (act.key === "baseline_deny") return "之后创建的子代理不可见(可按角色豁免)";
+		if (act.key === "main_preset_extra_deny" + p) return "该主会话角色的加裁; 子代不受影响";
+		return "";
+	}
+	/* 待裁决件在各作用域的裁决状态。来源优先级: ① 宿主 status().lock.scoped.items 里该名的条目(allowedIn / deniedIn, 形如 "child@sci-lite" / "main");
+	 * ② lock 条目的 rulings(lockInfo 下发; append-only: scope / preset / key 三元组相同的最末一条决定当前有效性)。
+	 * 返回 { allowed: ["子代@sci-lite", …], denied: ["主会话 × 全局", …] }; 两个都空 = 尚无任何作用域裁决。 */
+	function scopedStatusOf(name, scoped, lockTools) {
+		const parse = (s) => { const t = String(s); const i = t.indexOf("@"); return i < 0 ? { scope: t, preset: "" } : { scope: t.slice(0, i), preset: t.slice(i + 1) }; };
+		const items = scoped && Array.isArray(scoped.items) ? scoped.items : null;
+		if (items) {
+			const it = items.find((r) => r && r.name === name);
+			if (it) return { allowed: arrList(it.allowedIn).map((s) => scopeLabel(parse(s).scope, parse(s).preset)), denied: arrList(it.deniedIn).map((s) => scopeLabel(parse(s).scope, parse(s).preset)) };
+		}
+		const entry = (lockTools && typeof lockTools === "object") ? lockTools[name] : null;
+		const last = new Map();
+		for (const r of arrList(entry && entry.rulings)) {
+			if (!r || typeof r !== "object") continue;
+			last.set(String(r.scope) + "|" + String(r.preset) + "|" + String(r.key), r);
+		}
+		const allowed = [], denied = [];
+		for (const r of last.values()) {
+			const lab = scopeLabel(r.scope === "main" ? "main" : "child", typeof r.preset === "string" ? r.preset : "");
+			if (r.decision === "allow" && !allowed.includes(lab)) allowed.push(lab);
+			else if (r.decision === "deny" && !denied.includes(lab)) denied.push(lab);
+		}
+		return { allowed, denied };
+	}
+	/* 裁决状态徽标文本(空串 = 尚无作用域裁决)。 */
+	const scopedStatusText = (st) => [...st.allowed.map((l) => l + " 放行"), ...st.denied.map((l) => l + " 禁用")].join(" · ");
+	/* 生效面预览(Tab🔍)的行: 是否为闸门待裁决件 —— 以面板的 pending 集为准, 其次看宿主给的子会话归因(「闸门 pending 待裁决」)。 */
+	const previewRowPending = (r, pendingSet) => !!(r && (pendingSet.has(r.name) || /pending/.test(String(r.childWhy || ""))));
+	/* 生效面预览「备注」列里与待裁决 / 作用域裁决有关的片段(没有则空数组)。 */
+	function previewRulingNotes(r, pendingSet, scoped, lockTools) {
+		const out = [];
+		if (previewRowPending(r, pendingSet)) out.push("🆕待裁决(裁决入口: 「🚦 闸门与发现」)");
+		const txt = scopedStatusText(scopedStatusOf(r.name, scoped, lockTools));
+		if (txt) out.push("⚖ " + txt);
+		return out;
+	}
+	/* 作用域裁决的 rule 请求体(纯函数, 便于探针断言): preset 范围 = rule(names, action, opts{ scope, preset, …extra }); 不传 target —— 落键由宿主按格决定。 */
+	function scopedRuleArgs(names, action, scope, preset, opts) {
+		const o = (opts && typeof opts === "object") ? opts : {};
+		return { names: [...names], action, opts: { scope, preset, ...o } };
+	}
+	/* 裁决成功后要并入草稿的顶层键: 以宿主返回的落键与 splitFirst / materializeFirst 为准, 返回缺 key 时退看面板预估; 记录型(两边都无 key)⇒ 不并入任何键。
+	 * ★ 为什么必须并入: 裁决直接写磁盘配置; 草稿若仍是旧值, 之后一次「保存」会把刚写入的豁免 / 清单覆盖掉(裁决被静默撤销)。 */
+	function scopedTouchedKeys(resp, plan) {
+		const TOPS = ["preset_extra_allow", "main_preset_allow", "main_preset_extra_deny", "preset_rules", "preset_allow", "preset_extra_deny"];
+	const keyOf = (k) => (typeof k === "string" ? k.split("[")[0] : "");
+	/* 预估落在这一格的动作上: 禁用看 plan.deny, 其余看 plan.allow */
+	const est = (((resp && (resp.action === "deny" || resp.decision === "deny")) ? plan && plan.deny : plan && plan.allow)) || {};
+	const ks = new Set();
+	/* 宿主给的落键: 顶层 key + 逐件 placements(件多时可能各落各键) */
+	for (const k of [resp && resp.key, ...(Array.isArray(resp && resp.placements) ? resp.placements.map((x) => x && x.key) : [])]) if (TOPS.includes(keyOf(k))) ks.add(keyOf(k));
+	if (!ks.size && TOPS.includes(keyOf(est.key))) ks.add(keyOf(est.key));   /* 宿主没给 key ⇒ 退看面板预估 */
+	if ((resp && resp.splitFirst === true) || est.splitFirst === true) ks.add("main_preset_allow");
+	if ((resp && resp.materializeFirst === true) || est.materializeFirst === true) ks.add("main_preset_extra_deny");
+		return [...ks];
+	}
+	/* 作用域裁决被拒时的「拒绝体回显」(各分流统一追加, 不改写不翻译): 原因码 + 盘上当前指纹(宿主给了才显) + 宿主原话; 缺的字段明写「缺」, 不静默吞掉。纯函数, 便于探针断言。 */
+	const rejectHashOf = (d) => ((d && typeof d.currentHash === "string" && d.currentHash) ? " · currentHash=" + d.currentHash : "");
+	const rejectTailOf = (d) => " 〔宿主拒绝体: reason=" + ((d && typeof d.reason === "string" && d.reason) || "(缺原因码)") + rejectHashOf(d) + " · error=" + ((d && typeof d.error === "string" && d.error) || "(缺 error)") + "〕";
+	/* 作用域裁决被宿主硬拒时, 面板在宿主原话之外补的一句中文说明(原因码逐条对应; 未知原因码只展示宿主原话)。 */
+	const SCOPED_DENY_TEXT = {
+		"ruling-unsupported": "该作用域对这个动作没有可落键的动作或不适用",
+		"scope-not-pure": "作用域纯度自检未通过: 裁决会波及目标作用域之外的有效面",
+		"backup-failed": "自动备份失败, 宿主已中止(未落盘)",
+		"lock-write-failed": "lock 写入失败, 宿主已中止",
+		"config-write-failed": "配置写入失败, 宿主已用备份回滚 lock",
+		"invalid": "入参不合法(如未选 preset 或动作未知), 宿主未做任何改动",
+		"config-changed": "配置已被其它窗口或 agent 改过, 请重新载入后再裁决",
+		"self-protected": "名单点名了 dtg 自注册工具(硬保护, 不可裁), 未写入",
+		"protected-unconfirmed": "这次禁用会让主会话核心工具不可见, 须先勾选确认",
+		"expanded-unconfirmed": "这次放行会让该作用域的工具面扩大, 须先在确认框里确认",
+		"verify-failed": "落盘后读回复算未通过, 宿主已拒绝",
+		"config-corrupt": "配置文件为损坏态, 无法在完整配置上裁决",
+	};
 	function GatePanel({ callGate, listPresets }) {
 			const [data, setData] = React.useState(null);
 			const [draft, setDraft] = React.useState(null);
@@ -886,6 +1072,9 @@ window.__ModuleLoader__.load({
 					main_preset_extra_deny: cfg.main_preset_extra_deny || {},
 					/* [v0.15 P1a] preset_rules 三通道(每 preset 一份专属配置) */
 					preset_rules: (cfg.preset_rules && typeof cfg.preset_rules === "object") ? cfg.preset_rules : {},
+					/* [v0.20.0] preset_extra_allow = 子代专属豁免(不参与主会话回落)。配置里有才进草稿: 不无故给配置文件添一个空键;
+					 * 草稿不带这个键时宿主保存按「未显式携带 ⇒ 保留盘上现值」透传(裁决写入的豁免不会被一次无关保存冲掉)。 */
+					...(cfg.preset_extra_allow && typeof cfg.preset_extra_allow === "object" ? { preset_extra_allow: cfg.preset_extra_allow } : {}),
 						/* [v0.5] 能力标签: config 有则带(自定义态), 无则不设键(内置态) */
 						...(cfg.capabilities && typeof cfg.capabilities === "object" ? { capabilities: cfg.capabilities } : {}),
 						...(mainGate0 === null ? {} : { main_gate: mainGate0 }),
@@ -955,6 +1144,17 @@ window.__ModuleLoader__.load({
 		const [copiedFlash, setCopiedFlash] = React.useState("");
 		const copiedTimer = React.useRef(null);
 		React.useEffect(() => () => { if (copiedTimer.current) clearTimeout(copiedTimer.current); }, []);   /* 卸载时清掉未到期的复位计时器 */
+		/* [v0.20.0] 作用域裁决的状态(同前: 声明在早退 return 之前 —— hooks 顺序契约):
+		 *   scopedOpen     「⚖ 按作用域裁决」展开区是否展开;
+		 *   scopedNames    展开区里勾选的待裁决件;
+		 *   scopedLayer    层级: "child"(子代) | "main"(主会话);
+		 *   scopedRange    范围: "" = 全局 | preset id;
+		 *   scopedConfirm  放行型确认框(非 null 即显示, 跨 Tab 常驻): { names, scope, preset, plan } —— 确认后才带 confirmExpanded:true 发出。 */
+		const [scopedOpen, setScopedOpen] = React.useState(false);
+		const [scopedNames, setScopedNames] = React.useState([]);
+		const [scopedLayer, setScopedLayer] = React.useState("child");
+		const [scopedRange, setScopedRange] = React.useState("");
+		const [scopedConfirm, setScopedConfirm] = React.useState(null);
 
 			/* ★ [v0.17.0] denySet / mainDenySet = **工具视角**的成员集合: 从名单里剔除 section:/context:
 			 *   前缀名(它们是上下文治理条目, 不是工具)。全面板的勾选态、「deny N 名」与两层总览计数都从
@@ -1108,6 +1308,8 @@ window.__ModuleLoader__.load({
 		const payloadSame = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 		/* 宿主是否支持保存加固: 只看返回体字段(status.client_apis 能力位 / status.hash), 不比版本号(hostCfgSafety)。 */
 		const cfgSafetyHost = hostCfgSafety(data, "config_safety");
+		/* [v0.20.0] 宿主是否支持作用域裁决: 只认 status.client_apis 里的 scoped_rule 位; 不支持 ⇒ 新控件不渲染, 待裁决件的四个快捷键照常(旧宿主配新面板可降级)。 */
+		const scopedRuleHost = hostApiBit(data, SCOPED_RULE_API);
 		/* expectHash 入参: 有基准 hash 才带(宿主未给 / 文件缺失 ⇒ 不带 = 不做 CAS)。 */
 		const casArgs = () => (cfgHash ? { expectHash: cfgHash } : {});
 		/* 保存被拒的统一分流(预览与真保存共用; 返回 true = 已给出专门提示)。
@@ -1274,7 +1476,135 @@ window.__ModuleLoader__.load({
 				}).catch((e) => { setMsg("裁决异常: " + String((e && e.message) || e)); setBusy(false); });
 			};
 
-		/* [v0.19.2] 保存 = 预览 → 确认 → 落盘(宿主支持保存加固时); 旧宿主 ⇒ 原保存流程(直接保存)。
+			/* ── [v0.20.0] 作用域裁决(组件内; 纯函数 scopedPlan / scopedRuleArgs / scopedTouchedKeys / SCOPED_DENY_TEXT 在模块作用域) ──────────
+		 * preset 范围: 单次 rule(names, action, opts{ scope, preset, expectHash?, confirmExpanded?, confirmProtected? })。
+		 *   放行型必经确认框(scopedConfirm ⇒ 带 confirmExpanded:true); 禁用型的软保护是反应式(宿主拒 protected-unconfirmed ⇒ ruleConfirm 确认框 ⇒ 带 confirmProtected:true 重发同一次裁决);
+		 *   硬拒(作用域纯度被破等)⇒ 原样展示宿主的 reason 与 error, 不自动重载(草稿保留)。
+		 * 全局范围: 复用既有两条路径(子代 = rule() 快捷键; 主会话禁 = mainRulePending), 不另写 —— 与宿主「全局格转调现状路径」同一份代码。 */
+		const scopedRule = async (names, scope, preset, action, extra = {}) => {
+			setBusy(true); setMsg("作用域裁决: 写入中…");
+			let d;
+			try { d = unwrap(await callGate("rule", scopedRuleArgs(names, action, scope, preset, { ...casArgs(), ...extra }))); }
+			catch (e) { setBusy(false); setMsg("作用域裁决异常: " + String((e && e.message) || e)); return false; }
+			setBusy(false);
+			if (!d || typeof d !== "object") { setMsg("作用域裁决失败: 宿主返回空结果"); return false; }
+			if (d.ok !== true) { scopedDenied(names, scope, preset, action, d); return false; }
+			scopedSucceeded(names, scope, preset, action, d);
+			return true;
+		};
+		const scopedDenied = (names, scope, preset, action, d) => {
+			const reason = (d && typeof d.reason === "string") ? d.reason : "";
+			const err = (d && (d.error || d.reason)) || "未知";
+			const who = names.join(", ");
+			const head = "❌ 作用域裁决未写入(" + who + " · " + scopeLabel(scope, preset) + " · " + (action === "allow" ? "放行" : "禁用") + ")";
+			if (reason === "config-changed") { setMsg(head + ": " + CFG_CHANGED_TEXT + "(点「↻ 刷新」取回磁盘上的最新配置后重试)" + rejectTailOf(d)); return; }
+			if (reason === "config-corrupt") { setMsg(head + ": 配置文件为损坏态, 无法在完整配置上裁决 —— 请先用面板「💾 保存」按草稿重建, 或修复配置 JSON" + rejectTailOf(d)); return; }
+			if (reason === "protected-unconfirmed") {
+				/* 禁用型的软保护(反应式, 与「🧭 主会话禁」同款): 名单以宿主返回为准 ⇒ 确认框 ⇒ 带 confirmProtected:true 重发同一次裁决 */
+				const prot = protectedListOf(d);
+				const cur = (d && typeof d.currentHash === "string" && d.currentHash) ? d.currentHash : "";
+				setProtectAck(false);
+				setRuleConfirm({ names: [...names], scoped: { names: [...names], scope, preset, action }, base: { ...(cur ? { expectHash: cur } : {}) }, protected: prot, info: infoListOf(d) });
+				setMsg("⚠ 未写入: " + who + " 禁用后主会话核心工具将对主会话不可见(" + prot.length + " 件)。请在下方确认框核对, 勾选确认后点「确认」(未确认前不落盘)" + rejectTailOf(d));
+				return;
+			}
+			if (reason === "self-protected") { setMsg(RULE_SELF_PROTECTED_TEXT(who) + rejectTailOf(d)); return; }
+			if (reason === "expanded-unconfirmed") {
+				/* 放行型未经确认: 回到确认框(不替用户确认) */
+				setScopedConfirm({ names: [...names], scope, preset, plan: scopedPlan(draft, scope, preset, names) });
+				setMsg("⚠ 未写入: 放行会让 " + scopeLabel(scope, preset) + " 的工具面扩大, 须在下方确认框确认后再写入" + rejectTailOf(d));
+				return;
+			}
+			/* 其余(含 ruling-unsupported / scope-not-pure / backup-failed / lock-write-failed / config-write-failed / verify-failed): 宿主的硬拒原样展示;
+		 * 其中「显式空清单下的 scope-not-pure」在拒绝体回显之后追加一句去向引导(emptyMainListGuide), 其它不追加。 */
+			const guide = emptyMainListGuide(reason, draft, preset);   /* 只有「显式空清单下的 scope-not-pure」才非空: 接在拒绝体回显之后 */
+			setMsg(head + " —— 宿主拒绝: " + (reason || "(未给出原因码)") + (SCOPED_DENY_TEXT[reason] ? "(" + SCOPED_DENY_TEXT[reason] + ")" : "") + rejectTailOf(d) + (guide ? " " + guide : ""));
+		};
+		const scopedSucceeded = (names, scope, preset, action, d) => {
+			setScopedConfirm(null); setRuleConfirm(null); setSaveConfirm(null);   /* 磁盘已变: 打开中的确认框快照与 CAS 基准已失效, 一并关闭 */
+			const plan = scopedPlan(draft, scope, preset, names);
+			const newHash = (typeof d.afterHash === "string" && d.afterHash) ? d.afterHash : ((typeof d.hash === "string" && d.hash) ? d.hash : "");
+			if (newHash) setCfgHash(newHash);   /* 立即更新 CAS 基准(随后的定向刷新还会再设一次) */
+			const bk = (typeof d.backup === "string" && d.backup.trim()) ? d.backup.trim().split(/[\\/]/).pop() : "";
+			const decision = (typeof d.decision === "string" && d.decision) ? d.decision : action;
+			const key = (typeof d.key === "string" && d.key) ? d.key : null;
+			/* 宿主逐件落键(件多时可能各落各键); 宿主没给 placements 时用顶层 key */
+			const landed = [...new Set([].concat(Array.isArray(d.placements) ? d.placements.map((x) => (x && typeof x.key === "string" && x.key) ? x.key : "") : [], key || ""))].filter(Boolean);
+			const est = (decision === "deny") ? plan.deny : plan.allow;   /* 宿主没给标志时只看这一格的预估: 不能拿另一格的标志冒认 */
+			const parts = ["✅ 已裁决 " + (Number(d.ruled) || names.length) + " 件 · " + scopeLabel(scope, preset) + " · " + (decision === "allow" ? "放行" : "禁用")];
+			parts.push(landed.length ? "写入 " + landed.join(" / ") : "仅记录裁决(不改任何名单)");
+			if (d.splitFirst === true || (est === plan.allow && plan.allow.splitFirst === true)) parts.push("已先拆分 main_preset_allow[" + preset + "] ← preset_allow[" + preset + "](主会话面不变)");
+			if (d.materializeFirst === true || (est === plan.deny && plan.deny.materializeFirst === true)) parts.push("已先物化 main_preset_extra_deny[" + preset + "] ← preset_extra_deny[" + preset + "](面不变)");
+			if (decision === "allow" && landed.length) parts.push(scopeLabel(scope, preset) + " 新增可见: " + names.join(", "));
+			if (bk) parts.push("备份: " + bk);
+			parts.push("已记台账");
+		if (Array.isArray(d.notes) && d.notes.length) parts.push("宿主提示: " + d.notes.map((x) => (x && typeof x === "object") ? String(x.text || x.message || JSON.stringify(x)) : String(x)).join("; "));
+
+			setMsg(parts.join(" · ") + "(仅对之后创建 / 恢复的会话生效)" + warnTip(d));
+			refreshAfterScoped(d, plan);
+		};
+		/* 作用域裁决成功后的**定向刷新**(与 refreshAfterSplit / refreshAfterRule 同理, 不能 load(): 会用磁盘配置重置草稿):
+		 * 换运行态(status 的 data 与 CAS 基准)+ 快照(pending)与 lock(rulings); 草稿只并入这次裁决可能写到的那几个键, 以宿主下发的盘上值为准。 */
+		const refreshAfterScoped = (d, plan) => {
+			const keys = scopedTouchedKeys(d, plan);
+			callGate("status").then((r) => {
+				const s = unwrap(r);
+				if (!s || typeof s !== "object" || s.ok === false) return;
+				const cfg = (s && s.config) || {};
+				setData(s);
+				setCfgHash(typeof s.hash === "string" && s.hash ? s.hash : null);
+				if (!keys.length) return;
+				setDraft((cur) => {
+					if (!cur || typeof cur !== "object") return cur;
+					const next = { ...cur };
+					let changed = false;
+					for (const k of keys) {
+						if (cfg[k] && typeof cfg[k] === "object") { next[k] = { ...cfg[k] }; changed = true; }
+					}
+					return changed ? next : cur;   /* 宿主尚未下发这一键: 草稿不动 */
+				});
+			}).catch(() => { /* 取不到就保留旧基准: 下次写入时宿主的 CAS 仍兜底 */ });
+			callGate("snapshot").then((r) => {
+				const s = unwrap(r);
+				if (s && s.ok) { setSnap(s); setSnapErr(""); }
+				else { setSnap(null); setSnapErr((s && s.error) || "快照返回 ok:false(原因未给出)"); }
+			}).catch((e) => { setSnap(null); setSnapErr(String((e && e.message) || e)); });
+			callGate("lockInfo").then((r) => {
+				const s = unwrap(r);
+				if (s && s.ok) { setLock(s); setLockErr(""); }
+				else { setLock(null); setLockErr((s && s.error) || "返回 ok:false(原因未给出)"); }
+			}).catch((e) => { setLock(null); setLockErr(String((e && e.message) || e)); });
+		};
+		/* 放行型入口(展开区「放行」/ Tab 4 待裁决件取消勾选): 直接弹放行确认框(跨 Tab 常驻), 确认后才写入。返回 false = 该格不可放行(已提示)。 */
+		const askScopedAllow = (names, scope, preset) => {
+			const plan = scopedPlan(draft, scope, preset, names);
+			if (!plan.allow.ok) { setMsg("该作用域对新工具默认可见, 无需放行: " + scopeLabel(scope, preset)); return false; }
+			setScopedConfirm({ names: [...names], scope, preset, plan });
+			setMsg("放行会让 " + scopeLabel(scope, preset) + " 的工具面扩大 —— 请在下方确认框核对后点「确认放行」(未确认前不落盘)");
+			return true;
+		};
+		/* 展开区入口: 带着这些件打开「闸门与发现」页的按作用域裁决区(层级 / 范围由用户再选)。 */
+		const openScoped = (names) => {
+			setScopedNames([...new Set(names)]);
+			setTab("gate");
+			setScopedOpen(true);
+		};
+		/* 展开区的两个动作按钮: 全局范围 ⇒ 复用既有快捷键路径; preset 范围 ⇒ 放行走确认框、禁用直接调宿主。返回 false = 未执行(无选中 / 该格置灰 / 忙)。 */
+		const rulingGo = (names, scope, preset, action) => {
+			const plan = scopedPlan(draft, scope, preset, names);
+			const act = action === "allow" ? plan.allow : plan.deny;
+			if (!names.length || !act.ok || busy) return false;
+			if (!preset) {
+				if (scope === "main") { names.reduce((p, n) => p.then(() => mainRulePending(n)), Promise.resolve()); return true; }
+				rule(names, action);
+				return true;
+			}
+			if (action === "allow") return askScopedAllow(names, scope, preset);
+			scopedRule(names, scope, preset, "deny");
+			return true;
+		};
+
+	/* [v0.19.2] 保存 = 预览 → 确认 → 落盘(宿主支持保存加固时); 旧宿主 ⇒ 原保存流程(直接保存)。
 		 * 时序: ① save({…载荷, preview:true, expectHash}) 宿主只算不写, 无变更(changes 为空)⇒ 提示且**不发**保存请求;
 		 *       ② 有变更 ⇒ 弹确认框(键 / 增删件数 / 主会话核心工具告警全文 + 复选确认), 草稿原样保留、不落盘;
 		 *       ③ 确认(confirmSave): 草稿自预览后改过 ⇒ 重新预览(不落盘旧快照); 否则 save({…载荷, expectHash, confirmProtected})。
@@ -1339,11 +1669,13 @@ window.__ModuleLoader__.load({
 			setMsg(savedMsgOf(d) + normalizedTip(d) + warnTip(d));
 			load();
 		};
-		/* 「🧭 确认主会话禁」的「确认」: 有核心工具告警时必须先勾选复选框; 确认 ⇒ 带 confirmProtected:true 重发同一次 rule(names / action / target / expectHash 原样)。 */
+		/* 「🧭 确认主会话禁」的「确认」: 有核心工具告警时必须先勾选复选框; 确认 ⇒ 带 confirmProtected:true 重发同一次 rule(names / action / target / expectHash 原样)。
+		 * [v0.20.0] ruleConfirm.scoped 存在 = 这是「⚖ 作用域裁决」的禁用型软保护 ⇒ 改走 scopedRule(同一 scope / preset / names, 带 confirmProtected:true); 其余与原流程相同。 */
 		const confirmRule = async () => {
 			const c = ruleConfirm;
 			if (!c || busy) return;
 			if (c.protected.length > 0 && !protectAck) { setMsg("请先勾选「" + PROTECT_ACK_TEXT + "」, 再点「确认」"); return; }
+			if (c.scoped) { await scopedRule(c.scoped.names, c.scoped.scope, c.scoped.preset, c.scoped.action, { ...c.base, confirmProtected: true }); return; }
 			setBusy(true); setMsg("主会话禁: 保存中…");
 			const done = await ruleMain(c.names[0], c.base, { confirmProtected: true });
 			setBusy(false);
@@ -1443,8 +1775,12 @@ window.__ModuleLoader__.load({
 			 * (走 main_deny 通道) —— 二者不是可配置角色, 历史上曾混入下拉成死条目。 */
 			const selectedPreset = effPresetChoice === "__custom" ? customPreset.trim() : effPresetChoice;
 			const selectedAllow = new Set(selectedPreset ? arrList(objOf(draft.preset_allow)[selectedPreset]) : []);
+			/* [v0.20.0] 子代专属豁免(作用域裁决「子代@X 放行」写进 preset_extra_allow[X]; 不参与主会话回落) —— 与 preset_allow[X] 同属该角色的子代豁免集 */
+			const selectedExtraAllow = new Set(selectedPreset ? arrList(objOf(draft.preset_extra_allow)[selectedPreset]) : []);
 			const selectedExtra = new Set(selectedPreset ? arrList(objOf(draft.preset_extra_deny)[selectedPreset]) : []);
-			const effectiveDenySet = new Set([...stripCtxNames(hostBaseline(draft), ctxPrefixes).filter((n) => !selectedAllow.has(n)), ...stripCtxNames(selectedExtra, ctxPrefixes)]);
+			const effectiveDenySet = new Set([...stripCtxNames(hostBaseline(draft), ctxPrefixes).filter((n) => !selectedAllow.has(n) && !selectedExtraAllow.has(n)), ...stripCtxNames(selectedExtra, ctxPrefixes)]);
+			/* 待裁决件对本角色的真实状态: 进了兜底候选池、显示未勾 ≠ 已放行 —— 没进豁免集的待裁决件仍被闸门拦着(旧版在这一页看不出区别, 取消勾选也是空操作) */
+			const rolePendingDenied = (n) => pendingSet.has(n) && !selectedExtraAllow.has(n);
 			const groupedNames = new Set(groups.flatMap(groupMembers));
 			const extraOnly = [...effectiveDenySet].filter((n) => !groupedNames.has(n));
 			const presetGroups = extraOnly.length ? groups.concat({ key: "extra", title: `➕ 其他额外禁用(${extraOnly.length})`, names: extraOnly, note: "由该角色 extra_deny 加入、未归入上方固定分组的工具" }) : groups;
@@ -1481,7 +1817,10 @@ window.__ModuleLoader__.load({
 			const resetPreset = () => setDraft((d) => {
 				const nextAllow = { ...objOf(d.preset_allow) }; const nextExtra = { ...objOf(d.preset_extra_deny) };
 				delete nextAllow[selectedPreset]; delete nextExtra[selectedPreset];
-				return { ...d, preset_allow: nextAllow, preset_extra_deny: nextExtra };
+				const base = { ...d, preset_allow: nextAllow, preset_extra_deny: nextExtra };
+				/* [v0.20.0] 作用域裁决写入的子代专属豁免随本角色一并清掉(配置里没有这个键时不多造) */
+				if (d.preset_extra_allow && typeof d.preset_extra_allow === "object") { const nextXa = { ...d.preset_extra_allow }; delete nextXa[selectedPreset]; return setPresetExtraAllow(base, nextXa); }
+				return base;
 			});
 
 			/* 状态徽标: 失效(配置在/运行时无)/forced(preset-scoped)/pending(闸门新件) */
@@ -1491,7 +1830,11 @@ window.__ModuleLoader__.load({
 				if (forcedSet.has(n)) return h("span", { title: "preset-scoped 组名, tools.restrict 不可达——无法关闭, 由 maxDepth 总闸管辖", style: { fontSize: 10, color: "#e8a33d", marginLeft: 4 } }, "🔒无法关闭");
 				if (ownLayerSet.has(n)) return h("span", { title: "agent 自有层工具(注册在 agent 自己的作用域, 不在全局可裁集; 按角色差异化在两个角色页的「🧩 上下文治理(本角色)」表): 治理入口在「🧩 上下文治理」区 —— 定义不可见且调用被拒", style: { fontSize: 10, color: "#b08aff", marginLeft: 4 } }, "🧩自有层工具");
 				if (staleSet.has(n)) return h("span", { title: "当前运行时未见此名(已卸载/未注册/改名)——配置保留, 重装即复效, 处理时自动跳过", style: { fontSize: 10, color: "#c66", marginLeft: 4 } }, "⚠当前不可见");
-				if (pendingSet.has(n)) return h("span", { title: "lock 闸门新发现未裁决件(autoDenyNew 时已被拦截)", style: { fontSize: 10, color: "#6af", marginLeft: 4 } }, "🆕待裁决");
+				/* [v0.20.0] 待裁决件在角色页分两种: 本角色的子代专属豁免已含它(已按作用域放行) / 仍被拦(可按作用域裁决) */
+			if (pendingSet.has(n)) {
+				if (roleKey && selectedExtraAllow.has(n)) return h("span", { title: "闸门新发现未裁决件, 但本角色的子代专属豁免(preset_extra_allow)已含它 ⇒ 对该角色的子代可见; 其它角色的子代仍被拦。要两层都放行: 到「🚦 闸门与发现」页裁决", style: { fontSize: 10, color: "#6c6", marginLeft: 4 } }, "⚖本角色已放行");
+				return h("span", { title: "lock 闸门新发现未裁决件(autoDenyNew 时已被拦截)" + (scopedRuleHost ? "; 可按作用域裁决(主会话 / 子代 × 全局 / 某个 preset): 该角色页取消勾选 = 子代@本角色放行" : ""), style: { fontSize: 10, color: "#6af", marginLeft: 4 } }, "🆕待裁决");
+			}
 				return null;
 			};
 
@@ -1572,6 +1915,7 @@ window.__ModuleLoader__.load({
 										title: roleExplicitHit(selectedPreset, n) ? "显式禁用中(preset_rules.deny): 宿主在裁、无豁免, 这里改不了 —— 要解除请用「🎛 专属配置」里的「清空显式禁用」或原始 JSON(keep-only 下也照裁)" : (isMain ? "勾选=入 main_deny: 之后创建/恢复的主会话不可见(子代理不受影响)" : "勾选=入 baseline_deny: 之后创建/恢复的子代理不可见(可按角色豁免)"),
 									}),
 									h("code", null, n), badge(n, forPreset ? selectedPreset : ""),
+									forPreset && rolePendingDenied(n) ? h("button", { disabled: busy || !scopedRuleHost, onClick: () => askScopedAllow([n], "child", selectedPreset), title: scopedRuleHost ? "按作用域放行: 子代@" + selectedPreset + " —— 写 preset_extra_allow[" + selectedPreset + "](子代专属豁免; 先弹确认框); 其它角色不受影响。要换层级 / 范围: 用「🚦 闸门与发现」页的「⚖ 按作用域裁决」" : "当前宿主不支持按作用域放行 —— 请到「🚦 闸门与发现」页点「放行」(两层都放行)", style: { fontSize: 10, padding: "0 4px", cursor: "pointer", marginLeft: 4 } }, "⚖ 按作用域放行") : null,
 									forPreset && !roleExplicitHit(selectedPreset, n) && toolsAllowCross(n) ? h("span", { title: "⚠跨层: " + confirmWhyTools(selectedPreset) + "  (键内增删工具名 / 加裁经回落作用于同名主会话角色: 直接执行; 新建 / 删空键: 已弹确认)", style: { fontSize: 10, color: "#e8a33d", marginLeft: 4 } }, "⚠跨层") : null,
 								h("button", { onClick: () => openPrompt(buildAdjudicationPrompt([n], "已裁决件复看(当前在禁用清单内)"), n + " 解读"), title: "生成解读提示词并复制到剪贴板", style: { fontSize: 10, padding: "0 4px", cursor: "pointer", border: "none", background: "transparent", color: "inherit", opacity: 0.55 } }, "🔍"))),
 							h("td", { style: { ...td, opacity: 0.7, whiteSpace: "normal", maxWidth: 240 } }, g.fromHost === false ? h("span", { title: "宿主自动分组未送达: 本组由面板内置回退规则按工具名归并, 不是宿主下发的分组", style: { color: "#e8a33d" } }, "⚠ 回退分组 · ") : null, g.note)));
@@ -2148,7 +2492,16 @@ window.__ModuleLoader__.load({
 				h("table", { style: { borderCollapse: "collapse", width: "100%" } },
 					h("thead", null, h("tr", null, OVERVIEW_HEAD.map((t, i) => h("th", { key: "ovh" + i, style: th }, t)))),
 					h("tbody", null, OVERVIEW_ROWS.map((cells, i) => h("tr", { key: "ov" + i, style: { borderTop: "1px solid rgba(128,128,128,.15)" } },
-						cells.map((cell, j) => h("td", { key: "ov" + i + ":" + j, style: j === 0 ? { ...td, whiteSpace: "nowrap" } : { ...td, whiteSpace: "normal" } }, overviewCell(cell, "ovc" + i + ":" + j))))))));
+						cells.map((cell, j) => h("td", { key: "ov" + i + ":" + j, style: j === 0 ? { ...td, whiteSpace: "nowrap" } : { ...td, whiteSpace: "normal" } }, overviewCell(cell, "ovc" + i + ":" + j))))))),
+		/* [v0.20.0] 名单键读法(表下折叠说明): 把「一表两义 / 子代专属 / 制式判定」一次说清 —— 谁读这个键、回落到哪。 */
+		h("details", { style: { marginTop: 8 } },
+			h("summary", { style: { cursor: "pointer", fontSize: 12, opacity: 0.8 } }, "📖 名单键读法(一表两义 / 子代专属 / 制式判定)"),
+			h("div", { style: { fontSize: 12, opacity: 0.8, lineHeight: 1.7, marginTop: 4 } },
+				h("div", null, h("b", null, "preset_allow[X] 一表两用"), " —— 对子代: 角色 X 的子代对全局底线的", h("b", null, "豁免集"), "(与 preset_extra_allow[X] 合起来算); 对主会话: 同名主会话角色没配 main_preset_allow[X] 时, ", h("b", null, "回落"), "为它的 keep-only 清单(正面清单)。"),
+				h("div", null, h("b", null, "preset_extra_allow[X] 子代专属"), " —— 只给 X 的子代放行, 不参与主会话回落; 作用域裁决「子代@X 放行」写在这里。"),
+				h("div", null, h("b", null, "主会话正面清单的取法"), " —— 严格面 preset_rules[X].allow 优先, 其次 main_preset_allow[X], 都没有才回落共用键 preset_allow[X]。"),
+				h("div", null, h("b", null, "preset_extra_deny[X] 一表两用"), " —— 对子代: 角色加裁; 对主会话: 没配 main_preset_extra_deny[X] 时回落为同名主会话角色的加裁。"),
+				h("div", null, h("b", null, "制式判定"), " —— 主会话角色 X 有正面清单(上面三源任一)= 名单制(不在清单的新工具默认不可见); 否则 = 负面清单制(新工具默认可见, 靠 main_deny / 角色加裁拦)。"))));
 		};
 		return h("div", { style: { padding: "4px 2px", fontSize: 13 } },
 				h("p", { style: { fontSize: 12, opacity: 0.75, margin: "4px 0 10px" } },
@@ -2328,7 +2681,7 @@ window.__ModuleLoader__.load({
 							h("div", { style: { marginLeft: 12 } },
 								h("div", null, "· 主会话禁用(main_deny): 之后创建/恢复的主会话看不见。解除: 「主会话与访问」Tab 删名。"),
 								h("div", null, "· 子代理禁用(baseline_deny): 之后创建/恢复的子代理看不见(可按角色豁免)。解除: 上栏取消勾选。"),
-								h("div", null, "· 🆕 待裁决(pending): 新工具被闸门默认拦(仅子代侧)。裁决: 「闸门与发现」Tab 四键(子代理禁/主会话禁/解读/放行)。"),
+								h("div", null, "· 🆕 待裁决(pending): 新工具被闸门默认拦(仅子代侧)。裁决: 「闸门与发现」Tab 四键(子代理禁/主会话禁/解读/放行)" + (scopedRuleHost ? "; 也可只对某个作用域放行 / 禁用(主会话 / 子代 × 全局 / 某个 preset): 同页「⚖ 按作用域裁决」" : "") + "。"),
 								h("div", null, "· ⚠ 当前不可见(名单失效): 配置里有、运行时没有——成因三态: 来源停用/卸载(重装自动复效) / 工具改名 / 声明在角色 preset 里的 MCP(只在挂载了它的会话出现, 条目冗余无害)。不是被谁禁用; 逐件归因见「闸门与发现」页。"),
 								h("div", null, "· 🔒 无法关闭(preset-scoped): subagent 等作用域名不归本面板管, 深度由 maxDepth 总闸管辖。")),
 						/* [v0.14.2 修] 保留清单已独立成区(上, 带逐件理由与两层勾选);
@@ -2344,10 +2697,11 @@ window.__ModuleLoader__.load({
 							presetOptions.map((p) => h("option", { key: p.id, value: p.id }, p.name && p.name !== p.id ? `${p.name} (${p.id})` : p.id)),
 							h("option", { value: "__custom" }, "手动输入未注册 ID…")),
 						h("span", { style: { fontSize: 12, opacity: 0.7 } }, `live 注册 ${presets.length} 个`),
-						h("button", { disabled: !selectedPreset, onClick: resetPreset, title: "删除此角色的 allow/extra 例外, 恢复继承全局名单", style: { padding: "4px 10px", fontSize: 12, cursor: "pointer" } }, "↺ 恢复继承全局")),
+						h("button", { disabled: !selectedPreset, onClick: resetPreset, title: "删除此角色的 allow/extra 例外与子代专属豁免(preset_extra_allow), 恢复继承全局名单", style: { padding: "4px 10px", fontSize: 12, cursor: "pointer" } }, "↺ 恢复继承全局")),
 					effPresetChoice === "__custom" && h("input", { value: customPreset, onChange: (e) => setCustomPreset(e.target.value), placeholder: "输入 agentPreset / 动态角色 ID", style: { width: "100%", maxWidth: 480, marginBottom: 8, padding: "5px 8px", fontFamily: "monospace", fontSize: 12, boxSizing: "border-box" } }),
 					selectedMeta && selectedMeta.description ? h("p", { style: { fontSize: 12, opacity: 0.65, margin: "4px 0 8px" } }, selectedMeta.description) : null,
 					h("p", { style: { fontSize: 12, opacity: 0.75 } }, "勾选=该角色最终禁用; 取消=该角色允许。此处显示全局底线叠加角色例外后的最终状态; 与全局相同的选择不会留下额外规则。"),
+				scopedRuleHost ? h("p", { style: { fontSize: 12, opacity: 0.75 } }, "带 🆕待裁决 徽标的件显示为已禁(闸门在拦): 取消勾选 = 按作用域放行(子代@本角色, 写 preset_extra_allow, 先弹确认框); 要换层级 / 范围(主会话、全局)请到「🚦 闸门与发现」页的「⚖ 按作用域裁决」。") : null,
 					presetError ? h("div", { style: { fontSize: 12, color: "#c66", marginBottom: 6 } }, presetError) : null,
 					selectedPreset ? h("div", null,
 						h("div", { style: { marginBottom: 6, fontSize: 12 } }, h("b", null, selectedPreset), ` · 有效禁用 ${effectiveDenySet.size} 项(全局 ${denySet.size} 项)`),
@@ -2441,7 +2795,11 @@ window.__ModuleLoader__.load({
 									 *     本版起快照可用 ⇒ 该区正常渲染 ⇒ 「移出本区 = 转上方表」可见可查。 */
 									"★ 运行时真的可裁的全部工具(快照口径) —— 本区收「未归入上方分组、且**该角色尚未禁**」的件。勾选=对该角色禁用(写入 preset_extra_deny; 若该件本就在全局底线里, 则改为在该角色**放行**); 未勾=继承全局。",
 									h("br"),
-									"★ 取消勾选 ⇒ 该件**从本区移出**(不是丢失): 它转入上方表 —— 在全局底线里 ⇒ 记为该角色**放行**; 不在底线里 ⇒ 记为该角色**加裁**。"),
+									"★ 取消勾选 ⇒ 该件**从本区移出**(不是丢失): 它转入上方表 —— 在全局底线里 ⇒ 记为该角色**放行**; 不在底线里 ⇒ 记为该角色**加裁**。",
+								h("br"),
+								scopedRuleHost
+									? "★ 带 🆕待裁决 徽标的件显示为已勾(闸门在拦): 取消勾选 = 按作用域放行(子代@本角色, 先弹确认框); 带 ⚖本角色已放行 徽标的件显示为未勾(本角色的子代已可见, 其它角色仍被拦)。"
+									: "★ 带 🆕待裁决 徽标的件显示为已勾(闸门在拦); 当前宿主不支持按作用域放行 —— 要放行请到「🚦 闸门与发现」页点「放行」(两层都放行)。"),
 								h("div", { style: { display: "flex", flexWrap: "wrap", gap: 2 } },
 									pool.map((n) => h("label", { key: n, title: originOf(n).join(" — "), style: { display: "inline-flex", alignItems: "center", gap: 3, marginRight: 8, fontSize: 11, cursor: "pointer", opacity: 0.8 } },
 										/* [v0.14.4 修·MoA 指正] 勾选态用 effectiveDenySet(该角色**最终禁用**态),
@@ -2449,20 +2807,33 @@ window.__ModuleLoader__.load({
 										 * 的件, 取消禁用是写 preset_allow(放行)而不是删 extra
 										 *   ⇒ 只看 selectedExtra 会显示"未勾"但实际是禁用的(状态反了)。
 										 * 同理 pending(闸门待裁决)件也是全局禁用态, 也应显示为已禁。 */
-										h("input", { type: "checkbox", checked: effectiveDenySet.has(n) || pendingSet.has(n), onChange: () => setDraft((d) => updatePresetRules(d, selectedPreset, [n], !(effectiveDenySet.has(n) || pendingSet.has(n)))) }),
-										h("code", null, n), badge(n)))));
+										h("input", { type: "checkbox", checked: effectiveDenySet.has(n) || rolePendingDenied(n), onChange: () => {
+										/* [v0.20.0] 待裁决件(未被本角色豁免)的取消勾选 = 按作用域放行: 子代@本角色 ⇒ preset_extra_allow[本角色](先弹确认框, 宿主支持时)。
+										 * 旧流程对这种件是空操作(它既不在 preset_allow 也不在 preset_extra_deny, updatePresetRules 无处可写)。
+										 * 非待裁决件 ⇒ 原路径不变。 */
+										if (rolePendingDenied(n)) {
+											if (scopedRuleHost) { askScopedAllow([n], "child", selectedPreset); return; }
+											setMsg("⚠ " + n + " 是闸门待裁决件: 当前宿主不支持按作用域放行 —— 请到「🚦 闸门与发现」页点「放行」(两层都放行)");
+											return;
+										}
+										setDraft((d) => updatePresetRules(d, selectedPreset, [n], !(effectiveDenySet.has(n) || pendingSet.has(n))));
+									}, title: rolePendingDenied(n) ? (scopedRuleHost ? "待裁决件: 显示为已禁。取消勾选 = 按作用域放行(子代@本角色, 写 preset_extra_allow; 先弹确认框)" : "待裁决件: 显示为已禁; 当前宿主不支持按作用域放行, 请到闸门页放行") : (selectedExtraAllow.has(n) ? "本角色已豁免(子代专属豁免集含它): 勾选 = 对本角色禁用" : undefined) }),
+										h("code", null, n), badge(n, selectedPreset)))));
 						})()) : h("div", { style: { opacity: 0.65 } }, "请选择或输入一个角色 ID。"),
 					h("details", { style: { marginTop: 14 } },
 						h("summary", { style: { cursor: "pointer", fontSize: 12, opacity: 0.75 } }, "高级：全局原始名单与 preset JSON"),
-						h("p", { style: { fontSize: 12, opacity: 0.75 } }, "baseline_deny = 每行一个工具名(或逗号分隔); section: / context: 前缀行是上下文治理条目(不是工具; 勾选入口在「全局工具面」的「🧩 上下文治理」区, 原样保留即可)。preset_allow/preset_extra_deny = JSON 对象, 键=preset id, 值=工具名数组(同样可含前缀条目与自有层工具名; 按角色勾选上下文治理条目的入口在上方「🧩 上下文治理(本角色)」表)。"),
+						h("p", { style: { fontSize: 12, opacity: 0.75 } }, "baseline_deny = 每行一个工具名(或逗号分隔); section: / context: 前缀行是上下文治理条目(不是工具; 勾选入口在「全局工具面」的「🧩 上下文治理」区, 原样保留即可)。preset_allow/preset_extra_deny = JSON 对象, 键=preset id, 值=工具名数组(同样可含前缀条目与自有层工具名; 按角色勾选上下文治理条目的入口在上方「🧩 上下文治理(本角色)」表)。preset_extra_allow = 子代专属豁免(作用域裁决「子代@X 放行」写在这里; 只对该角色的子代放行, 不参与主会话回落), 形态同上。"),
 						h("div", { style: { fontSize: 12, marginBottom: 4 } }, h("b", null, "baseline_deny(全局底线)")),
 						h("textarea", { value: (Array.isArray(draft.baseline_deny) ? draft.baseline_deny : arrList(data && data.default_baseline)).join("\n"), onChange: (e) => setDraft((d) => ({ ...d, baseline_deny: e.target.value.split(/[\n,]/).map((s) => s.trim()).filter(Boolean) })), style: { width: "100%", minHeight: 150, fontFamily: "monospace", fontSize: 11, padding: 6, boxSizing: "border-box" } }),
 						h("div", { style: { display: "flex", gap: 12, marginTop: 8, flexWrap: "wrap" } },
 							h("div", { style: { flex: 1, minWidth: 240 } },
-								h("div", { style: { fontSize: 12, marginBottom: 4 } }, h("b", null, "preset_allow(按 preset 豁免)")),
+								h("div", { style: { fontSize: 12, marginBottom: 4 } }, h("b", null, "preset_allow(按 preset 豁免 / 回落为主会话正面清单)"), h("span", { style: { fontSize: 10, opacity: 0.6, marginLeft: 6 } }, "一表两义: 对子代 = 全局底线的豁免集; 同名主会话角色未配 main_preset_allow 时回落为它的 keep-only 正面清单")),
 								h("textarea", { value: JSON.stringify(draft.preset_allow, null, 1), onChange: (e) => { try { setDraft((d) => ({ ...d, preset_allow: JSON.parse(e.target.value) })); } catch { /* 编辑中非法 JSON 不入 draft */ } }, onBlur: (e) => { try { setDraft((d) => ({ ...d, preset_allow: JSON.parse(e.target.value) })); } catch { setMsg("preset_allow 不是合法 JSON"); } }, style: { width: "100%", minHeight: 90, fontFamily: "monospace", fontSize: 11, padding: 6, boxSizing: "border-box" } })),
+h("div", { style: { flex: 1, minWidth: 240 } },
+								h("div", { style: { fontSize: 12, marginBottom: 4 } }, h("b", null, "preset_extra_allow(按 preset 子代专属豁免)"), h("span", { style: { fontSize: 10, opacity: 0.6, marginLeft: 6 } }, "只对该角色的子代放行, 不参与主会话回落; 作用域裁决「子代@X 放行」写在这里")),
+								h("textarea", { value: JSON.stringify(objOf(draft.preset_extra_allow), null, 1), onChange: (e) => { try { setDraft((d) => setPresetExtraAllow(d, JSON.parse(e.target.value))); } catch { /* 编辑中非法 JSON 不入 draft */ } }, onBlur: (e) => { try { setDraft((d) => setPresetExtraAllow(d, JSON.parse(e.target.value))); } catch { setMsg("preset_extra_allow 不是合法 JSON"); } }, style: { width: "100%", minHeight: 90, fontFamily: "monospace", fontSize: 11, padding: 6, boxSizing: "border-box" } })),
 							h("div", { style: { flex: 1, minWidth: 240 } },
-								h("div", { style: { fontSize: 12, marginBottom: 4 } }, h("b", null, "preset_extra_deny(按 preset 加裁)")),
+								h("div", { style: { fontSize: 12, marginBottom: 4 } }, h("b", null, "preset_extra_deny(按 preset 加裁)"), h("span", { style: { fontSize: 10, opacity: 0.6, marginLeft: 6 } }, "对子代 = 角色加裁; 同名主会话角色未配 main_preset_extra_deny 时回落为它的加裁(一表两义)")),
 								h("textarea", { value: JSON.stringify(draft.preset_extra_deny, null, 1), onChange: (e) => { try { setDraft((d) => ({ ...d, preset_extra_deny: JSON.parse(e.target.value) })); } catch {} }, onBlur: (e) => { try { setDraft((d) => ({ ...d, preset_extra_deny: JSON.parse(e.target.value) })); } catch { setMsg("preset_extra_deny 不是合法 JSON"); } }, style: { width: "100%", minHeight: 90, fontFamily: "monospace", fontSize: 11, padding: 6, boxSizing: "border-box" } })),
 							/* [v0.15 P1a] preset_rules(每 preset 一份专属配置)—— 三通道:
 							 *   deny(显式禁用, 无豁免) / exempt(豁免哪些自动机制; 本期只支持 "auto")
@@ -2703,6 +3074,7 @@ window.__ModuleLoader__.load({
 				/* ── Tab4: 闸门与发现(lock) ── */
 				tab === "gate" && h("div", null,
 					h("p", { style: { fontSize: 12, opacity: 0.75 } }, "闸门只盯一件事: 运行时【新出现】的工具。首次见到→记为待裁决; 开启「新工具默认拦截」后, 待裁决件对子代理暂时隐藏, 直到你在下方裁决。裁决历史、失效名单、作用域外名单也在此页。文件: ", h("code", null, lock?.path || data.lock_path || "")),
+				scopedRuleHost ? h("p", { style: { fontSize: 12, opacity: 0.75 } }, "待裁决件也可以只对某个作用域放行 / 禁用 —— 层级(主会话 / 子代) × 范围(全局 / 某个 preset): 用下方「⚖ 按作用域裁决」; 每行右侧四个快捷按钮 = 全局范围。") : null,
 					lock ? h("div", null,
 						h("p", { style: { fontSize: 12, opacity: 0.75 } }, `lock 记录 ${Object.keys(lock.lock?.tools || {}).length} 件 · 更新于 ${String(lock.lock?.updatedAt || "").replace("T", " ").slice(5, 19)}`),
 						(snap?.pending || []).length > 0 && h("div", { style: { marginBottom: 12 } },
@@ -2715,7 +3087,72 @@ window.__ModuleLoader__.load({
 										h("button", { disabled: busy, onClick: () => rule([n], "deny"), title: "入 baseline_deny: 之后创建/恢复的子代理不可见", style: { fontSize: 11, padding: "2px 8px", cursor: "pointer", marginRight: 4 } }, "🚫 子代理禁"),
 									h("button", { disabled: busy || (!cfgSafetyHost && protMain(n)), onClick: () => mainRulePending(n), title: "入 main_deny 并消 pending: 之后创建/恢复的主会话不可见, 子代理保持可见; 官方核心工具会先弹确认", style: { fontSize: 11, padding: "2px 8px", cursor: "pointer", marginRight: 4 } }, "🧭 主会话禁"),
 									h("button", { onClick: () => openPrompt(buildAdjudicationPrompt([n], "闸门 pending · 新工具待裁决"), n + " 解读"), title: "生成解读提示词并复制到剪贴板", style: { fontSize: 11, padding: "2px 8px", cursor: "pointer", marginRight: 4 } }, "🔍"),
-										h("button", { disabled: busy, onClick: () => rule([n], "allow"), title: "两层都保留可见, 仅消除 pending 标记", style: { fontSize: 11, padding: "2px 8px", cursor: "pointer" } }, "✅ 放行(两层都留)")))))),
+										h("button", { disabled: busy, onClick: () => rule([n], "allow"), title: "两层都保留可见, 仅消除 pending 标记", style: { fontSize: 11, padding: "2px 8px", cursor: "pointer" } }, "✅ 放行(两层都留)")),
+									scopedRuleHost ? h("td", { style: { ...td, whiteSpace: "normal", maxWidth: 260 } }, (() => {
+										/* [v0.20.0] 该件在各作用域的裁决状态(宿主 status.lock.scoped 优先, 否则由 lock 条目的 rulings 推导)+ 进「⚖ 按作用域裁决」的入口 */
+										const txt = scopedStatusText(scopedStatusOf(n, data && data.lock && data.lock.scoped, lock && lock.lock && lock.lock.tools));
+										return [
+											h("span", { title: txt ? "各作用域的裁决(同一格以最后一次为准): " + txt : "尚无按作用域的裁决(上面的快捷键是全局范围, 不在此列)", style: { fontSize: 10, color: txt ? "#6c6" : "inherit", opacity: txt ? 1 : 0.55, marginRight: 4 } }, txt ? "⚖ " + txt : "⚖ 未按作用域裁决"),
+											h("button", { disabled: busy, onClick: () => openScoped([n]), title: "按作用域裁决: 选层级(主会话 / 子代)× 范围(全局 / 某个 preset), 再选放行或禁用 —— 写哪个键由系统按该角色的制式决定", style: { fontSize: 11, padding: "2px 8px", cursor: "pointer" } }, "⚖ 按作用域裁决"),
+										];
+									})()) : null)))),
+						/* ── [v0.20.0] 「⚖ 按作用域裁决」展开区(宿主上报 scoped_rule 才渲染): 待裁决件 × 层级(主会话 / 子代) × 范围(全局 / 某个 preset) × 动作(放行 / 禁用)。
+						 * 用户只选作用域与动作; 落键由宿主按该角色的制式决定(面板的预估与说明来自模块作用域的 scopedPlan / scopedKeyNote, 与宿主同一张表)。
+						 * 全局范围 = 复用上面四个快捷键的两条路径; preset 范围 = rule(names, action, opts{ scope, preset })。 */
+						scopedRuleHost ? h("div", { style: { marginBottom: 12, border: "1px solid rgba(106,170,255,.25)", borderRadius: 6, padding: "0 8px 8px" } },
+							h("button", { onClick: () => setScopedOpen(!scopedOpen), "aria-expanded": scopedOpen, style: foldBtnSty, title: "按作用域裁决: 层级(主会话 / 子代) × 范围(全局 / 某个 preset) × 动作(放行 / 禁用); 上面四个按钮 = 全局范围的快捷方式" },
+								h("b", { style: { fontSize: 12 } }, (scopedOpen ? "▾ " : "▸ ") + "⚖ 按作用域裁决"),
+								h("span", { style: { fontSize: 11, opacity: 0.65 } }, " · 只选「层级 × 范围」与「放行 / 禁用」, 写哪个键由系统决定; 上面四个按钮 = 全局范围的快捷方式(点此" + (scopedOpen ? "收起" : "展开") + ")")),
+							!scopedOpen ? null : (() => {
+								const scopedHost = (data && data.lock && typeof data.lock.scoped === "object" && data.lock.scoped) ? data.lock.scoped : null;
+								const lockTools = (lock && lock.lock && lock.lock.tools) || {};
+								const pendingList = stripCtxNames(arrList(snap && snap.pending), ctxPrefixes);
+								const selNames = scopedNames.filter((n) => pendingList.includes(n));   /* 刷新后已不在 pending 的件自动剔除 */
+								const plan = scopedPlan(draft, scopedLayer, scopedRange, scopedNames);   /* 带上选中的件: 子代禁用的预估随件是否可见分流 */
+								const who = scopeLabel(scopedLayer, scopedRange);
+								/* 范围下拉 = 注册表里的 preset ∪ 配置里出现过的 preset id(未注册的角色也能裁决: 与「👥 子代理按角色」页的观测口径一致) */
+								const cfgPresets = [...new Set([...Object.keys(objOf(draft.preset_rules)), ...Object.keys(objOf(draft.preset_allow)), ...Object.keys(objOf(draft.preset_extra_allow)), ...Object.keys(objOf(draft.preset_extra_deny)), ...Object.keys(objOf(draft.main_preset_allow)), ...Object.keys(objOf(draft.main_preset_extra_deny))])];
+								const rangeOpts = presetOptions.filter((p) => p.id !== "__custom").concat(cfgPresets.filter((id) => !presetOptions.some((p) => p.id === id)).sort().map((id) => ({ id, name: id })));
+								if (scopedRange && !rangeOpts.some((p) => p.id === scopedRange)) rangeOpts.push({ id: scopedRange, name: scopedRange });
+								const mini = { fontSize: 11, padding: "2px 8px", cursor: "pointer", marginLeft: 6 };
+								const actLine = (label, act) => h("div", null, label, " ⇒ ", act.ok
+									? [act.key ? h("code", { style: { fontSize: 11 } }, act.key) : (act.unknownKey ? "实写(落键以宿主返回为准)" : (act.stateOnly ? "只改 lock 状态(不写配置)" : "不写配置")), scopedKeyNote(act, scopedRange) ? h("span", { style: { opacity: 0.75 } }, " — " + scopedKeyNote(act, scopedRange)) : null]
+									: h("span", { style: { opacity: 0.6 } }, "不可用 —— " + act.why));
+								return h("div", null,
+									h("div", { style: { margin: "6px 0 4px" } },
+										h("b", { style: { fontSize: 12 } }, "待裁决件"),
+										h("span", { style: { fontSize: 11, opacity: 0.65, marginLeft: 6 } }, "已选 " + selNames.length + " / " + pendingList.length),
+										h("button", { disabled: !pendingList.length, onClick: () => setScopedNames(pendingList.slice()), style: mini }, "全选"),
+										h("button", { disabled: !scopedNames.length, onClick: () => setScopedNames([]), style: mini }, "清空")),
+									pendingList.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: 2 } }, pendingList.map((n) => {
+										const txt = scopedStatusText(scopedStatusOf(n, scopedHost, lockTools));
+										return h("label", { key: n, title: originOf(n).join(" — ") + (txt ? "\n已有作用域裁决: " + txt : ""), style: { display: "inline-flex", alignItems: "center", gap: 3, marginRight: 8, fontSize: 11, cursor: "pointer" } },
+											h("input", { type: "checkbox", checked: scopedNames.includes(n), onChange: () => setScopedNames((cur) => (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n])) }),
+											h("code", null, n), txt ? h("span", { style: { fontSize: 10, color: "#6c6" } }, "⚖") : null);
+									})) : h("div", { style: { fontSize: 12, opacity: 0.6 } }, "当前没有待裁决件(运行时新出现的全局层工具会出现在这里)。"),
+									h("div", { style: { display: "flex", alignItems: "center", gap: 8, margin: "8px 0", flexWrap: "wrap" } },
+										h("span", { style: { fontSize: 12 } }, "层级:"),
+										h("select", { value: scopedLayer, onChange: (e) => setScopedLayer(e.target.value), style: { padding: "3px 6px", fontSize: 12 } }, [
+											h("option", { value: "child" }, "子代(被派单的子代理)"),
+											h("option", { value: "main" }, "主会话(手开该 preset 的会话)"),
+										]),
+										h("span", { style: { fontSize: 12 } }, "范围:"),
+										h("select", { value: scopedRange, onChange: (e) => setScopedRange(e.target.value), style: { minWidth: 200, maxWidth: "100%", padding: "3px 6px", fontSize: 12 } }, [
+											h("option", { value: "" }, "全局(不限 preset)"),
+											...rangeOpts.map((p) => h("option", { key: p.id, value: p.id }, p.name && p.name !== p.id ? p.name + " (" + p.id + ")" : p.id)),
+										]),
+										mainGate === false && scopedLayer === "main" ? h("span", { style: { fontSize: 11, color: "#e8a33d" } }, "⚠ 主会话治理总开关当前为关: 主会话侧的名单暂不生效(裁决照常保存, 打开总开关后生效)") : null),
+									h("div", { style: { fontSize: 11, opacity: 0.85, lineHeight: 1.7 } },
+										h("div", null, "现状(" + who + "): " + plan.current + "。"),
+										actLine("放行", plan.allow),
+										actLine("禁用", plan.deny),
+										h("div", { style: { opacity: 0.7 } }, "影响谁: 只影响 " + who + " 之后创建 / 恢复的会话; 其它层级 / 范围的有效面不变(宿主落盘前会复算全部作用域, 有波及则拒绝)。")),
+									h("div", { style: { display: "flex", gap: 8, alignItems: "center", marginTop: 6, flexWrap: "wrap" } },
+										h("button", { disabled: busy || !selNames.length || !plan.allow.ok, onClick: () => rulingGo(selNames, scopedLayer, scopedRange, "allow"), title: !plan.allow.ok ? plan.allow.why : "对 " + who + " 放行选中的待裁决件" + (scopedRange ? "(先弹确认框: 该作用域的工具面将扩大)" : "(只消 pending 标记, 不写配置)"), style: { fontSize: 12, padding: "3px 10px", cursor: "pointer" } }, "放行(此作用域)"),
+										h("button", { disabled: busy || !selNames.length || !plan.deny.ok, onClick: () => rulingGo(selNames, scopedLayer, scopedRange, "deny"), title: !plan.deny.ok ? plan.deny.why : "对 " + who + " 禁用选中的待裁决件", style: { fontSize: 12, padding: "3px 10px", cursor: "pointer" } }, "禁用(此作用域)"),
+										h("span", { style: { fontSize: 11, opacity: 0.65 } }, !selNames.length ? "先勾选要裁决的工具" : (!plan.allow.ok ? "放行不可用: " + plan.allow.why : ""))),
+									h("div", { style: { fontSize: 11, opacity: 0.7, marginTop: 6 } }, "preset 范围的裁决: 写配置名单键 + 在 lock 条目留裁决凭据(同一格重裁以最后一次为准); 全局范围: 只改全局名单与 lock 状态。放行必经确认; 禁用命中主会话核心工具时与「保存」同一组保护检查。"));
+							})()) : null,
 						staleList.length > 0 && h("div", { style: { marginBottom: 12 } },
 							h("b", { style: { fontSize: 12, color: "#c66" } }, `⚠ 名单失效件 ${staleList.length} 个(配置里有、运行时没有——不是被谁禁用, 右列为归因):`),
 						h("table", { style: { borderCollapse: "collapse", width: "100%", marginTop: 4 } },
@@ -2783,10 +3220,10 @@ window.__ModuleLoader__.load({
 						h("table", { style: { borderCollapse: "collapse", width: "100%" } },
 							h("thead", null, h("tr", null, ["工具", "主会话", "子会话", "备注"].map((c) => h("th", { key: c, style: th }, c)))),
 							h("tbody", null, previewData.rows.map((r) => h("tr", { key: r.name, style: { borderTop: "1px solid rgba(128,128,128,.15)" } },
-								h("td", { style: { ...td, fontFamily: "monospace", fontSize: 11 } }, r.name),
+								h("td", { style: { ...td, fontFamily: "monospace", fontSize: 11, whiteSpace: "normal" } }, r.name, previewRowPending(r, pendingSet) ? h("span", { title: "闸门待裁决件: 对子代理暂不可见(可在「🚦 闸门与发现」页裁决, 或按作用域裁决)", style: { fontSize: 10, color: "#6af", marginLeft: 4 } }, "🆕待裁决") : null),
 								h("td", { style: { ...td, fontSize: 13, color: r.main === "keep" ? "#7c8" : "#c66" }, title: r.mainWhy || "" }, r.main === "keep" ? "√" : "×"),
 								h("td", { style: { ...td, fontSize: 13, color: r.child === "keep" ? "#7c8" : "#c66" }, title: r.childWhy || "" }, r.child === "keep" ? "√" : "×"),
-								h("td", { style: { ...td, fontSize: 10, opacity: 0.7 } }, [r.forced ? "🔒forced 恒可见" : "", r.own ? "preset 自带" : "", r.main === "deny" ? "主:" + r.mainWhy : "", r.child === "deny" ? "子:" + r.childWhy : ""].filter(Boolean).join(" · ")))))))),
+								h("td", { style: { ...td, fontSize: 10, opacity: 0.7 } }, [r.forced ? "🔒forced 恒可见" : "", r.own ? "preset 自带" : "", ...previewRulingNotes(r, pendingSet, data && data.lock && data.lock.scoped, lock && lock.lock && lock.lock.tools), r.main === "deny" ? "主:" + r.mainWhy : "", r.child === "deny" ? "子:" + r.childWhy : ""].filter(Boolean).join(" · ")))))))),
 				/* ── [v0.19.2] Tab🏠 插件总览(排在最前): 能力面静态表 + 「复制修订委托提示词」。只读页, 渲染器见组件内的 renderOverview。 */
 			tab === "overview" && renderOverview(),
 			/* ── [text-override] Tab✏️ 文案覆盖: **只读**展示区 ──
@@ -2876,12 +3313,12 @@ window.__ModuleLoader__.load({
 				 * 确认 ⇒ 带 confirmProtected:true 重发同一次 rule; 「取消」不写入。 */
 				ruleConfirm && h("div", { style: { marginTop: 10, border: "1px solid rgba(198,102,102,.45)", borderRadius: 6, padding: 8, background: "rgba(198,102,102,.06)" } },
 					h("div", { style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" } },
-						h("b", { style: { fontSize: 12 } }, "🧭 确认主会话禁"),
-						h("span", { style: { fontSize: 11, opacity: 0.65 } }, ruleConfirm.names.join(", ") + " 入 main_deny 并消 pending · 未确认前不落盘 · 仅对之后创建 / 恢复的主会话生效"),
-						h("button", { disabled: busy || (ruleConfirm.protected.length > 0 && !protectAck), onClick: confirmRule, title: ruleConfirm.protected.length > 0 && !protectAck ? "请先勾选下方的确认复选框" : "备份当前配置 → 追加进 main_deny → 记台账", style: { fontSize: 12, padding: "3px 12px", cursor: "pointer", fontWeight: 600, marginLeft: "auto" } }, "确认"),
-						h("button", { disabled: busy, onClick: () => { setRuleConfirm(null); setMsg("已取消: 未写入 main_deny, pending 保留"); }, title: "关闭确认框; 不写入任何配置", style: { fontSize: 12, padding: "3px 10px", cursor: "pointer" } }, "取消")),
+						h("b", { style: { fontSize: 12 } }, ruleConfirm.scoped ? "⚖ 确认作用域禁用" : "🧭 确认主会话禁"),
+						h("span", { style: { fontSize: 11, opacity: 0.65 } }, ruleConfirm.scoped ? ruleConfirm.names.join(", ") + " · " + scopeLabel(ruleConfirm.scoped.scope, ruleConfirm.scoped.preset) + " · 禁用 · 未确认前不落盘" : ruleConfirm.names.join(", ") + " 入 main_deny 并消 pending · 未确认前不落盘 · 仅对之后创建 / 恢复的主会话生效"),
+						h("button", { disabled: busy || (ruleConfirm.protected.length > 0 && !protectAck), onClick: confirmRule, title: ruleConfirm.protected.length > 0 && !protectAck ? "请先勾选下方的确认复选框" : (ruleConfirm.scoped ? "备份当前配置 → 写入该作用域的名单并记录裁决 → 记台账" : "备份当前配置 → 追加进 main_deny → 记台账"), style: { fontSize: 12, padding: "3px 12px", cursor: "pointer", fontWeight: 600, marginLeft: "auto" } }, "确认"),
+						h("button", { disabled: busy, onClick: () => { const wasScoped = !!ruleConfirm.scoped; setRuleConfirm(null); setMsg(wasScoped ? "已取消: 未写入任何配置, 待裁决状态保留" : "已取消: 未写入 main_deny, pending 保留"); }, title: "关闭确认框; 不写入任何配置", style: { fontSize: 12, padding: "3px 10px", cursor: "pointer" } }, "取消")),
 					h("div", { style: { fontSize: 12, color: "#e99" } },
-						h("b", null, "⚠ " + ruleConfirm.names.join(", ") + " 入 main_deny 后, 以下主会话核心工具将对主会话不可见(" + ruleConfirm.protected.length + " 件" + (ruleConfirm.protected.length ? "" : "; 宿主未给出明细") + "):"),
+						h("b", null, "⚠ " + ruleConfirm.names.join(", ") + (ruleConfirm.scoped ? " 在 " + scopeLabel(ruleConfirm.scoped.scope, ruleConfirm.scoped.preset) + " 禁用后, 以下主会话核心工具将对主会话不可见(" : " 入 main_deny 后, 以下主会话核心工具将对主会话不可见(") + ruleConfirm.protected.length + " 件" + (ruleConfirm.protected.length ? "" : "; 宿主未给出明细") + "):"),
 						h("ul", { style: { margin: "4px 0 0", paddingLeft: 18 } }, ruleConfirm.protected.map((w, i) => h("li", { key: i }, String(w))))),
 					ruleConfirm.protected.length > 0 ? h("label", { style: { display: "flex", alignItems: "flex-start", gap: 6, marginTop: 6, cursor: "pointer" } },
 						h("input", { type: "checkbox", checked: protectAck, onChange: (e) => setProtectAck(e.target.checked) }),
@@ -2889,7 +3326,18 @@ window.__ModuleLoader__.load({
 					ruleConfirm.info.length > 0 ? h("div", { style: { fontSize: 12, marginTop: 6 } },
 						h("b", null, "ℹ 宿主提示:"),
 						h("ul", { style: { margin: "4px 0 0", paddingLeft: 18 } }, ruleConfirm.info.map((w, i) => h("li", { key: i }, String(w))))) : null,
-					h("div", { style: { fontSize: 11, opacity: 0.65, marginTop: 6 } }, "确认后: 宿主自动备份当前配置 → 把它追加进 main_deny → 记台账 config-saved, 并消 pending(子代理保持可见)。取消则不写入。"))
+					h("div", { style: { fontSize: 11, opacity: 0.65, marginTop: 6 } }, ruleConfirm.scoped ? "确认后: 宿主自动备份当前配置 → 写入该作用域的名单并在 lock 记录裁决 → 记台账。取消则不写入。" : "确认后: 宿主自动备份当前配置 → 把它追加进 main_deny → 记台账 config-saved, 并消 pending(子代理保持可见)。取消则不写入。")),
+			/* [v0.20.0] 「⚖ 确认作用域放行」: 放行型裁决必经确认(宿主同样要 confirmExpanded, 未带则拒 expanded-unconfirmed)。跨 Tab 常驻; 取消不写入。 */
+			scopedConfirm && h("div", { style: { marginTop: 10, border: "1px solid rgba(106,170,255,.45)", borderRadius: 6, padding: 8, background: "rgba(106,170,255,.06)" } },
+				h("div", { style: { display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" } },
+					h("b", { style: { fontSize: 12 } }, "⚖ 确认作用域放行"),
+					h("span", { style: { fontSize: 11, opacity: 0.65 } }, scopeLabel(scopedConfirm.scope, scopedConfirm.preset) + " · " + scopedConfirm.names.length + " 件 · 未确认前不落盘"),
+					h("button", { disabled: busy, onClick: () => scopedRule(scopedConfirm.names, scopedConfirm.scope, scopedConfirm.preset, "allow", { confirmExpanded: true }), title: "备份当前配置 → 写入该作用域的名单(或只改 lock 状态) → 记录裁决 → 记台账", style: { fontSize: 12, padding: "3px 12px", cursor: "pointer", fontWeight: 600, marginLeft: "auto" } }, "确认放行"),
+					h("button", { disabled: busy, onClick: () => { setScopedConfirm(null); setMsg("已取消: 未写入任何配置, 待裁决状态保留"); }, title: "关闭确认框; 不写入任何配置", style: { fontSize: 12, padding: "3px 10px", cursor: "pointer" } }, "取消")),
+				h("div", { style: { fontSize: 12 } }, "将新增可见的工具(" + scopedConfirm.names.length + " 件): ", scopedConfirm.names.map((n) => h("code", { key: n, style: { fontSize: 11, marginRight: 6 } }, n))),
+				h("div", { style: { fontSize: 12, margin: "4px 0" } }, "将写入: ", scopedConfirm.plan.allow.key ? h("code", { style: { fontSize: 11 } }, scopedConfirm.plan.allow.key) : "不写配置(只把待裁决标记改为已裁决)", scopedKeyNote(scopedConfirm.plan.allow, scopedConfirm.preset) ? h("span", { style: { opacity: 0.75 } }, " — " + scopedKeyNote(scopedConfirm.plan.allow, scopedConfirm.preset)) : null),
+				h("div", { style: { fontSize: 12, color: "#e8a33d" } }, "⚠ 该作用域的工具面将扩大: 以上工具对 " + scopeLabel(scopedConfirm.scope, scopedConfirm.preset) + " 新增可见(仅对之后创建 / 恢复的会话生效); 其它作用域不受影响 —— 宿主落盘前会复算全部作用域, 有波及则拒绝。"),
+				h("div", { style: { fontSize: 11, opacity: 0.65, marginTop: 6 } }, "确认后: 宿主自动备份当前配置 → 写入名单(或只改 lock 状态)并记录裁决 → 记台账。取消则不写入。"))
 			);
 		}
 
