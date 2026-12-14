@@ -1,4 +1,6 @@
-/* host-compat.mjs — DSH 宿主工具面形状兼容层(0.2.3-alpha.2 ⇄ 0.2.3-alpha.3)
+/* host-compat.mjs — DSH 宿主工具面形状兼容层(0.2.3-alpha.2 ⇄ 0.2.3-alpha.3+; 2026-12-14 复核
+ * DSH 0.3.0-rc.1 仍为 ROOT_REGISTRY 形状: definitions=0 / view=0 / getAll=10 / setRoot=4 /
+ * names=6 / visible=2 / registered=4, alpha3View 三读口全在位 —— 本层零改动继续有效)
  *
  * ── 为什么需要这一层 ──────────────────────────────────────────────────────
  * DSH 0.2.3-alpha.3 把"工具执行器"改成"根注册表"(官方迁移指南 tool-registry-roots):

@@ -97,7 +97,8 @@ v0.18.0 起 allow 模式另有一条**独立事件** `ev="keep-only-empty"`（`s
 | `context-filter` | 该 agent 的规则里确有段或上下文命中 | `sections[]`（作废）`contexts[]`（过滤）`action` `source` | `action` 固定 `retire(section)|filter(context)`；`source` = 名单来源（如 `main_deny∪角色加裁…`） |
 | `own-tool-filter` | 名单点名了自有层工具（已确认或待核验） | `ownTools[]` `deferred[]` `definitionsWrap` | `deferred` = gate 时尚未注册的名字（如 CUA 晚于 agent/created 注册），出现后若核验为自有层即隐藏+拒调、若晚注册进继承层则执行侧补拒、**无法核验（定位不到调用方 agent / `view()` 抛错）一律保守拒**；只有"核验通过且既非自有层、此刻也不可见（真缺名）"才不处置；`definitionsWrap=failed` 表示定义隐藏已降级（只剩 guard 拒调） |
 | `context-rule-protected` | 名单命中核心保护集（派生时拒绝；`scope:"save"` = 面板保存被拒；`scope:"runtime"` = 运行时二次拦截） | `names[]`（带前缀原样） | **警示**：配置里有想裁保护段的条目，已拒绝 |
-| `context-rule-unsupported` | keep-only（正面清单）模式下面板/配置里出现前缀条目 | `names[]` `mode:"allow"` | 已忽略（正面清单对段/上下文没有定义） |
+| `context-rule-keep` | keep-only（正面清单）模式下正面清单里出现前缀条目（v0.20.1 起） | `names[]`（带前缀原样）`mode:"allow"` `preset` | **显式保留**：负面名单（`main_deny` / 角色加裁）里的同名条目不再作废它；`preset_rules[p].deny` 点名的仍裁。每 agent 一条，`severity:"info"` |
+| `context-rule-unsupported` | v0.17.0–v0.20.0：keep-only 模式下正面清单里出现前缀条目 | `names[]` `mode:"allow"` | 历史事件（**v0.20.1 起不再产生**，旧台账里仍有）：当时已忽略 |
 | `context-filter-required` | 名单命中的上下文带 `required:true`（不裁） | `names[]` | 每 agent 只记一次 |
 | `context-filter-complete-skip` | 名单命中的段是 `complete` 段（整份提示替换段，不可作废） | `names[]` | 每 agent 只记一次 |
 | `context-filter-error` | 组装过滤器抛异常（本次**不裁**，宁可多带指令）；`scope:"definitions"` = 原型包装内的定义过滤抛异常（原样下发，guard 仍拒调） | `err` | `severity:"fatal"`；告警与台账**同节流** 60s（持续失败不按步刷盘）；组装侧失败同时写进 `explain_gate.contextGate.last.error` |

@@ -3711,23 +3711,33 @@ function gateMain(agent, presetOverride) {
 			 *     ⇒ 一次调用同时给 allow 与 deny 即可实现 ∖。
 			 *   ⚠ 但 deny 里若含**不在 allow 内**的件, 它们已被 allow 裁掉 ⇒ 无影响。
 			 */
-			/* [v0.17.0] keep-only 是工具面的正面清单, 对段/上下文没有定义 ⇒ 前缀条目不支持:
-			 * 不猜"名单外的段全裁"(那会把 harness:identity 等一并裁掉), fail-loud 忽略 + 台账。 */
-			const ctxUnsupported = effectiveAllow.filter(isContextName);
-			if (ctxUnsupported.length) {
-				warn(`正面清单(keep-only)不支持段/上下文前缀条目, 已忽略(请改用负面名单): ${ctxUnsupported.join(",")}`);
-				try { audit({ ts: new Date().toISOString(), agentId: agent?.id, depth: 0, ev: "context-rule-unsupported", scope: "main", mode: "allow", names: ctxUnsupported }); } catch { /* noop */ }
+			/* [v0.17.0] keep-only 是工具面的正面清单, 对段/上下文没有「名单外全裁」的定义 ⇒ 不猜(那会把 harness:identity 等一并裁掉)。
+			 * [v0.20.1 改义·用户裁决 2026-12-09「手开的 cua-deep 应该可以正常 CUA」] 正面清单里**显式点名**的段/上下文 =
+			 *   该角色主会话的**显式保留**: 负面名单(main_deny / 角色加裁)里的同名条目不再作废它。
+			 *   此前(v0.17.0 起)这里是「不支持 ⇒ 忽略 + 台账 context-rule-unsupported」, 而 v0.18.7 又让负面名单里的段全量生效
+			 *   ⇒ 想连工具带配套段一起保留的角色(手开 cua-deep: 清单里有 cua_run_code 与 section:computer-use:dsh-cua)
+			 *   被 main_deny 的同名段作废成「工具在、指引没了」。保留语义与工具面的「名单即意图」同源;
+			 *   名单外的段仍不猜(只裁负面名单里点名的)。
+			 * ★ 优先级: preset_rules[p].deny 显式点名的段/上下文**照裁**(显式 deny = 明确不要, 与工具面的「正面清单 ∖ 显式 deny」同序)。 */
+			const ctxKept = [...new Set(effectiveAllow.filter(isContextName))];
+			/* 保留判定按「种类:裸名」规范化键比较 —— 与 applyContextRule 的段/上下文匹配同口径(别名「section: x 」≡「section:x」);
+			 * 按原样字符串比较会让别名条目「保留了却保留不住」(负面名单按裸名裁、保留按原样不认)。 */
+			const ctxKeptKeys = new Set(ctxKept.map(bareContextKey).filter(Boolean));
+			if (ctxKept.length) {
+				log(`主会话 preset "${preset}" 的正面清单显式保留段/上下文(负面名单里的同名条目不再作废它; preset_rules.deny 点名的仍裁): ${ctxKept.join(",")}`);
+				try { audit({ ts: new Date().toISOString(), agentId: agent?.id, depth: 0, preset, ev: "context-rule-keep", severity: "info", scope: "main", mode: "allow", names: ctxKept }); } catch { /* noop */ }
 			}
 			const allowTools = effectiveAllow.filter((n) => !isContextName(n));
 			applicable = allowTools.filter((n) => known.has(n));
 			missing = allowTools.filter((n) => !known.has(n));
 			/* allow 模式(正面清单制)下传给上下文/自有层规则的名单 —— 与下面的 restrict / guard 分工:
-			 *   ① 段/上下文前缀条目: 取**完整**负面名单(main_deny + preset_extra_deny + preset_rules.deny)里的全部前缀条目。
+			 *   ① 段/上下文前缀条目: 取负面名单(main_deny + preset_extra_deny + preset_rules.deny)里点名的全部前缀条目,
+			 *      再剔除正面清单显式保留的(见上 ctxKept; preset_rules.deny 点名的仍裁 —— [v0.20.1])。
 			 *      "main_deny 不叠加"是存量语义, 但它只约束**工具面**(allow ∖ 显式 deny 由 restrict 实现), 不该连带
 			 *      段/上下文一起放过: 否则同名工具本体被裁、配套说明段却每个工具步反复下发(实测 2026-12-05:
 			 *      standard preset 带 main_preset_allow.standard ⇒ main_deny 里的 section:computer-use:dsh-cua 被忽略,
 			 *      该段 13,850B 占全会话 23,358B 的 59%)⇒「工具裁了、配套段没裁」的半裁状态。
-			 *      不扩大裁剪面: 正面清单对段/上下文仍无定义(见上方 ctxUnsupported 处"不猜名单外的段全裁"),
+			 *      不扩大裁剪面: 正面清单对段/上下文仍无「名单外全裁」的定义(见上方 ctxKept 处"不猜名单外的段全裁"),
 			 *      这里只让**负面名单里已显式点名**的段/上下文被裁。
 			 *   ② 工具名: **只取显式 deny 通道**(preset_rules.deny)。
 			 *      原因: restrict({allow, deny}) 只够得着可裁集(全局/preset 层)里的件; 显式 deny 点名的**自有层**
@@ -3736,12 +3746,16 @@ function gateMain(agent, presetOverride) {
 			 *   ③ main_deny / main_preset_extra_deny 里的工具名**不传**: 正面清单制下这两档不叠加(存量语义);
 			 *      deriveContextRule 对工具名只加不减(known 命中即跳过; 非 known 的进 ownTools/deferred,
 			 *      会影响自有层工具可见性与 guard 判定)⇒ 传了会借自有层通道越权多裁。 */
-			const ctxDenyAll = [...new Set([
+			const ctxNegative = [...new Set([
 				...(Array.isArray(cfg?.main_deny) ? cfg.main_deny : []),
 				...extraDeny,
-				...explicitDeny,
-				])].filter((n) => isContextName(n) || explicitDeny.includes(n));
-			ctxRule = applyContextRule(agent, ctxDenyAll, "main_deny+preset_extra_deny+preset_rules.deny(keep-only 模式: 段/上下文取全量前缀条目)", { known, ownNow });
+			])].filter(isContextName);
+			const ctxDenyAll = [...new Set([
+				...ctxNegative.filter((n) => !ctxKeptKeys.has(bareContextKey(n))),   /* [v0.20.1] 正面清单显式保留的段/上下文不再被负面名单作废(按规范化键比较) */
+				...explicitDeny.filter(isContextName),                 /* 显式 deny 点名的照裁(与保留同名者也裁: 显式 deny 胜) */
+				...explicitDeny.filter((n) => !isContextName(n)),     /* 显式 deny 点名的自有层工具名(见下 ②) */
+			])];
+			ctxRule = applyContextRule(agent, ctxDenyAll, "main_deny+preset_extra_deny+preset_rules.deny(keep-only 模式: 段/上下文取负面名单点名的条目, 正面清单显式保留的除外)", { known, ownNow });
 			const denyHit = applicable.filter((n) => explicitDeny.includes(n));
 			blocked = denyHit.filter((n) => PROTECTED_MAIN.has(n));
 			if (blocked.length) warn(`preset_rules.deny 含主会话核心能力(已照裁, 提醒): ${blocked.join(",")}`);

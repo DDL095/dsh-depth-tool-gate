@@ -48,6 +48,17 @@
  *     ② 「👥 子代理按角色」: 待裁决件取消勾选 = 按作用域放行(子代@本角色 ⇒ preset_extra_allow[本角色]); 高级区加 preset_extra_allow 的 JSON 编辑器。
  *     ③ 「🔍 生效面预览」: 待裁决件行显示 🆕 徽标与各作用域裁决; ④ 总览页键表 / 「名单键读法」/ 委托提示词模板(plan --draft-out + preview_gate draftPath)。
  *     能力位 scoped_rule(宿主未上报 ⇒ 新控件不渲染, 四个快捷键照常)。用户只选「层级 × 范围」, 落键由宿主按该角色的制式决定。
+ *   [v0.20.1] 正面清单制(keep-only)的段/上下文行对齐宿主改义(host.v2.mjs gateMain 的 allow 分支 :3714–:3760; 用户裁决 2026-12-09
+ *     「手开的 cua-deep 应该可以正常 CUA」—— 通用规则, 不针对具体 preset):
+ *     ① 「🧭 主会话与访问」页「🧩 上下文治理(本角色)」表: 段/上下文行在裁 = [被负面名单(main_deny / 角色加裁)点名 且 未被正面清单显式保留]
+ *        或 [被 preset_rules.deny 点名]; 正面清单里显式点名的 = 该角色主会话的**显式保留**, 行上新增「✓显式保留」标记;
+ *        原「写在正面清单通道里: 宿主不支持, 已忽略」口径作废(宿主自 v0.20.1 起不再产生 context-rule-unsupported)。
+ *     ② 变更影响判定: 回落为同名主会话角色正面清单的 preset_allow[角色] 里增删**带前缀条目**, 现在会改变该主会话的段/上下文生效面
+ *        ⇒ 标「⚠跨层」(member 级, 直接执行), 不再「不标不拦」。
+ *     ③ 页头 / 正面清单编辑器 / 行内提示文案同步; 「正面清单为空」警示按清单内的工具名计数(只写了段/上下文条目的清单同样触发)。
+ *     ④ 保留判定按「种类:裸名」规范化键比较(镜像宿主 bareContextKey, host.v2.mjs :532; gateMain :3725 ctxKeptKeys / :3754):
+ *        正面清单里的别名条目(冒号后多空格 / 名后带尾空白等, 如「section: x 」)与规范写法等价, 同样算保留; section:x 与 context:x 是两个键, 不互认。
+ *        (宿主 v0.20.1 的早期实现按原样字符串 includes 比较, 面板曾照此镜像「别名不算保留」; 随宿主改为规范化键, 沿革见 ctxKeptOf 处。)
  * 每件工具带来源与说明(数据驱动, 见 originOf); 叙事版裁决理由见仓库内
  *   docs/tool-annotations.md(不随面板下发, 面板不再内置该表)。
  * 纯 DOM/React.createElement 构建, 零 innerHTML(同 dfile-menu 安全范式)。 */
@@ -76,7 +87,7 @@ window.__ModuleLoader__.load({
 	factory: (require) => {
 		/* 版本镜像(见文件头注释)。★ 必须声明在 factory 内: 顶层 const 是全局词法绑定, 同一页面第二次执行本脚本(插件管理页
 		 * 的「同步本页面」/ 热重载)即重复声明 ⇒ 整个脚本不执行 ⇒ 宿主报 loaded without registering(2026-11-26 生产实测) */
-		const CLIENT_VERSION = "0.20.0";
+		const CLIENT_VERSION = "0.20.2";   /* [v0.20.2] 版本镜像随 package.json 同步(本版 client 无功能改动, 纯镜像; 上一处镜像改动见 [v0.20.1] 条目) */
 		/* [v0.18.4] 面板**所需**的宿主接口能力位(R17: 版本徽标按能力位判「宿主待重启」)。
 		 * ★ 判据: 宿主 status 下发的 client_apis 覆盖这里全部 ⇒ 宿主已支持面板要的一切 ⇒ 不提示待重启;
 		 *   缺任一项 ⇒ 宿主没重启到能支持该能力的代码 ⇒ 提示并点名缺哪项。
@@ -461,8 +472,10 @@ window.__ModuleLoader__.load({
 			const sp = (HOST_PREFIXES && typeof HOST_PREFIXES.section === "string" && HOST_PREFIXES.section) || CTX_PREFIX_FALLBACK.section;
 			return full.startsWith(sp) ? "sections" : "contexts";
 		}
-		/* 规范前缀条目的裸名(镜像宿主 bareContextName: 前缀词 + 冒号 + trim 后的体; 非规范返回空串)。
-		 * 手写「section: foo 」(带空白)在宿主与「section:foo」同义 —— 面板的成员判定若按原样比较就会把它显示成「未禁」而宿主其实在裁。 */
+	/* 规范前缀条目的「种类:裸名」键(镜像宿主 bareContextKey, host.v2.mjs :532: 前缀词 + 冒号 + trim 后的体; 非规范返回空串)。
+	 * 默认前缀下与宿主 bareContextKey 逐字同款; 函数名里的「裸名」是历史叫法 —— 返回值自带种类前缀(section:foo 与 context:foo 是两个键)。
+	 * 手写「section: foo 」(带空白)在宿主与「section:foo」同义 —— 面板的成员判定若按原样比较就会把它显示成「未禁」而宿主其实在裁。
+	 * [v0.20.1] keep-only 的「显式保留」判定也按这个键比较(见 ctxKeptOf / ctxNegCutOf): 别名条目等价; 段与上下文不互认。 */
 		function hostBareOf(n) {
 			if (typeof n !== "string" || !n || n.startsWith("mcp__")) return "";
 			const m = /^([A-Za-z]+):(.*)$/.exec(n);
@@ -473,6 +486,23 @@ window.__ModuleLoader__.load({
 		}
 		/* 名单里有没有这一条(按宿主口径): 规范前缀条目按裸名比较, 其余(工具名 / 自有层件 / 畸形条目)原样比较。 */
 		const hasCtxName = (arr, full) => { const b = hostBareOf(full); return b !== "" ? arrList(arr).some((n) => hostBareOf(n) === b) : arrList(arr).includes(full); };
+		/* ── [v0.20.1] keep-only(正面清单制)下段/上下文行的「显式保留」—— 镜像宿主 gateMain 的 allow 分支 ─────────────
+		 * 宿主契约(host.v2.mjs v0.20.1 改义; 用户裁决 2026-12-09「手开的 cua-deep 应该可以正常 CUA」; 是通用规则, 不针对具体 preset):
+	 *   :3722  ctxKept     = 正面清单里的全部前缀条目(正面清单三源取一: preset_rules[p].allow > main_preset_allow[p] > 回落共用键 preset_allow[p]);
+	 *   :3725  ctxKeptKeys = ctxKept 的「种类:裸名」规范化键集(bareContextKey, host.v2.mjs :532; 非规范条目滤掉);
+	 *   :3749  ctxNegative = main_deny ∪ 角色加裁(main_preset_extra_deny[p]; 未配时回落 preset_extra_deny[p])里的前缀条目;
+	 *   :3754  仍在裁的负面条目 = ctxNegative 里**规范化键不在 ctxKeptKeys 中**的 —— 按键比较(与 applyContextRule 的段/上下文匹配同口径):
+	 *          别名条目(冒号后多空格 / 名后带尾空白, 如「section: x 」「section:x 」)与规范写法「section:x」等价, 同样算保留;
+	 *          section:x 与 context:x 是两个键, 不互认。面板照此镜像。
+	 *   :3755  preset_rules[p].deny 点名的前缀条目**照裁**(显式 deny 胜: 与正面清单保留同名者也裁)。
+		 * ⇒ 段/上下文行在裁 ⇔ [被负面名单点名 且 未被正面清单显式保留] 或 [被 preset_rules.deny 点名];
+		 *   未被任何名单点名的不裁(正面清单对段/上下文没有「名单外全裁」的定义 —— 不猜)。
+	 * 旧语义(v0.17.0–v0.20.0): 正面清单里的前缀条目「不支持 ⇒ 忽略 + 台账 context-rule-unsupported」
+	 *   ⇒ 面板曾标「写在正面清单通道里: 宿主不支持, 已忽略」, 自宿主 v0.20.1 起作废。
+	 * ★ 沿革(保留判定的比较口径): 宿主 v0.20.1 的早期实现按原样字符串 includes 比较 —— 别名条目「保留了却保留不住」(负面名单按裸名裁、
+	 *   保留按原样不认), 面板曾照此镜像「别名不算保留」; 宿主改为规范化键(探针 probe-context-gate H6 / M55)后, 面板同步为同口径。 */
+	const ctxKeptOf = (effAllow) => new Set(arrList(effAllow).filter((n) => isCtxName(n, HOST_PREFIXES)).map(hostBareOf).filter(Boolean));   /* 宿主 :3722 + :3725: 正面清单显式保留的段/上下文 → 「种类:裸名」键集(别名条目归到同一个键) */
+	const ctxNegCutOf = (negList, ctxKeptKeys) => [...new Set(arrList(negList))].filter((n) => isCtxName(n, HOST_PREFIXES) && !ctxKeptKeys.has(hostBareOf(n)));   /* 宿主 :3749–:3754: 负面名单里仍在裁的前缀条目(键在 ctxKeptKeys 里 = 被正面清单显式保留 ⇒ 剔除; 传空集 = 不剔除) */
 		function isCtxName(n, prefixes) {
 			if (typeof n !== "string" || !n) return false;
 			if (n.startsWith(CTX_PREFIX_FALLBACK.section) || n.startsWith(CTX_PREFIX_FALLBACK.context)) return true;
@@ -532,14 +562,20 @@ window.__ModuleLoader__.load({
 		 *   子代角色    最终禁用 = preset_rules.deny ∪ (baseline_deny − preset_allow) ∪ preset_extra_deny
 		 *   主会话角色  负面叠加制 = main_deny(继承全局, 角色页不能取消) ∪ main_preset_extra_deny(未配时
 		 *               回落 preset_extra_deny) ∪ preset_rules.deny
-		 *               正面清单制 = 段/上下文行与负面叠加制**同一公式**(宿主 gateMain 的 allow 分支把三源里的全部前缀条目都交给上下文规则); 只有**自有层工具**仅 preset_rules.deny 能裁(负面名单里的工具名不叠加)。[v0.19.1·对齐宿主] 旧口径「仅 preset_rules.deny」自宿主 v0.18.7 起陈旧。
+		 *               正面清单制 = 段/上下文行: [被负面名单(main_deny ∪ 角色加裁)点名 **且未被正面清单显式保留**] 或 [被 preset_rules.deny 点名] ⇒ 在裁;
+		 *                 正面清单里显式点名 = **显式保留**(负面名单里的同名条目不再作废它; preset_rules.deny 点名的照裁); 两边都没点名的不裁(不猜「名单外全裁」)。
+		 *                 [v0.20.1·对齐宿主改义] 依据 host.v2.mjs gateMain 的 allow 分支 :3722(ctxKept) / :3725(ctxKeptKeys) / :3749–:3757(负面名单 − ctxKeptKeys ∪ 显式 deny);
+		 *                 「点名 / 保留」按「种类:裸名」规范化键比较(宿主 bareContextKey; 别名等价, 段与上下文是两个键), 见 ctxKeptOf 处;
+		 *                 v0.19.1 口径「三源前缀条目全部生效」(宿主 v0.18.7–v0.20.0)自宿主 v0.20.1 起陈旧。
+		 *                 只有**自有层工具**仍仅 preset_rules.deny 能裁(负面名单里的工具名不叠加)。[v0.19.1·对齐宿主] 更早的「仅 preset_rules.deny」口径自宿主 v0.18.7 起陈旧。
 		 *   正面清单的取法镜像宿主 resolveMainAllow: preset_rules.allow(记录合法才算) > main_preset_allow > 回落共用键 preset_allow。
 		 * ★ 纯 draft 操作(落盘仍走 save); "与全局相同的选择不留下额外规则"与 updatePresetRules 同义。
 		 * ★ 取消禁用时**同时移出 preset_rules.deny**(显式禁用无豁免, 不移出则取消不生效)。
 		 * ★ 跨层副作用(宿主 preset_allow 一键两义 / preset_rules 两层共用)的处理按**写入效果**分级, 两张表同一政策:
 		 *   · structural(新建键 / 删空键): 同名主会话角色会整体切换模式 ⇒ 执行前弹确认(window.confirm);
 		 *   · member(键内增删不带前缀的工具名): 主会话放行名单随之变化 ⇒ 行内「⚠跨层」徽标, 直接执行;
-		 *   · 只增删带前缀的条目: 主会话忽略 ⇒ 不标不拦。
+		 *   · 只增删带前缀的条目: [v0.20.1] 同为 member —— 它是同名主会话角色正面清单里的「显式保留」, 增删会改变该主会话的段/上下文生效面
+		 *     ⇒ 行内「⚠跨层」徽标, 直接执行(宿主 v0.20.0 及之前忽略前缀条目, 那时才是「不标不拦」)。
 		 *   界面(徽标 / 确认)与 writer 守护用同一个函数 allowWriteCrosses; 写入后的豁免集由 nextAllowAfter 单点计算。
 		 * ★ 旧宿主保存时丢弃空专属键 ⇒ 「取消最后一条专属加裁而共用键非空」会回落复活 ⇒ 不执行
 		 *   (0.18.0 起宿主保留 main_preset_extra_deny 的显式空数组, 写 [] 即可; 以 status.context_gate.saveKeepsEmptyRoleKey 为准)。
@@ -628,7 +664,8 @@ window.__ModuleLoader__.load({
 		/* 这次勾选对 preset_allow[角色]的改动, 按写入效果分级(与 writer 同源):
 		 *   false       豁免集不变 / 主会话已显式配正面清单(不受影响)
 		 *   structural  新建键(同名主会话角色进入 keep-only)/ 删空键(翻回负面叠加)
-		 *   member      键内增删了不带前缀的名字(主会话的放行名单 / guard 随之变化); 只增删带前缀条目 ⇒ false(主会话忽略) */
+		 *   member      键内增删了名字: 不带前缀的 = 主会话的放行名单 / guard 随之变化; 带前缀的段/上下文条目 = 同名主会话角色的「显式保留」随之增减
+	 *               ([v0.20.1] 宿主自 v0.20.1 起认它; v0.20.0 及之前忽略前缀条目 ⇒ 那时才是 false)。两者均直接执行、不弹确认 */
 		function allowWriteCrosses(d, preset, full, disabling) {
 			return allowWriteCrossesMany(d, preset, [full], disabling);
 		}
@@ -644,7 +681,9 @@ window.__ModuleLoader__.load({
 			if (!Array.isArray(raw)) return "structural";
 			if (after.length === 0) return "structural";
 			const b = new Set(before), a = new Set(after);
-			return [...new Set([...b, ...a])].some((n) => (b.has(n) !== a.has(n)) && !isCtxName(n, HOST_PREFIXES)) ? "member" : false;   /* [第五轮④] 按宿主前缀判, 不只认 fallback */
+			/* [v0.20.1] 带前缀条目的增删同样是 member: 它是同名主会话角色正面清单里的「显式保留」, 增删会改变该主会话的段/上下文生效面
+			 * (宿主 v0.20.0 及之前忽略它) ⇒ 披露为「⚠跨层」, 直接执行。 */
+			return [...new Set([...b, ...a])].some((n) => b.has(n) !== a.has(n)) ? "member" : false;
 		}
 		function updateRoleContext(d, layer, preset, name, disabled, mode = {}) {
 			if (!preset || typeof name !== "string" || !name) return d;
@@ -667,23 +706,25 @@ window.__ModuleLoader__.load({
 			if (!roleRulesValid(objOf(d && d.preset_rules)[preset])) return d;   /* 记录非法: 宿主整体忽略, 不写 */
 			if (/^mcp__/.test(name)) return d;   /* 按需 MCP 自有层件在正面清单模式下只看清单, 显式禁用对它不生效 ⇒ 不写 */
 			const ex = roleExplicitDeny(d, preset);
-			/* [v0.19.1·对齐宿主] 正面清单制只改变**工具面**的叠加规则, 不改变段/上下文: 宿主 gateMain 的 allow 分支把
-			 *   main_deny ∪ 角色加裁 ∪ preset_rules.deny 三源里的**全部前缀条目**交给 applyContextRule(宿主行号见 ctxRoleEval 处)
-			 *   ⇒ 对上下文行而言主会话两种模式的生效公式相同, 写入路径也随之同构:
-			 *   ① 勾选 ⇒ 仍写显式禁用 preset_rules.deny(两层共用; 原行为不变);
-			 *   ② 取消勾选 ⇒ 先移出显式禁用; 条目若继承自 main_deny ⇒ 只读不写(与负面叠加制同口径, 界面锁定);
-			 *      若来自角色加裁(main_preset_extra_deny / 回落共用键)⇒ 落穿到下方负面叠加制的专属键增删逻辑。 */
+			/* [v0.20.1·对齐宿主改义] 正面清单制下段/上下文行的在裁条件(宿主 gateMain 的 allow 分支 :3722 / :3725 / :3749–:3755, 详见 ctxKeptOf 处;
+			 *   「保留」按「种类:裸名」规范化键比较 —— 别名条目同样算保留):
+			 *   [被负面名单(main_deny ∪ 角色加裁)点名 且 未被正面清单显式保留] 或 [被 preset_rules.deny 点名]。写入路径:
+			 *   ① 勾选 ⇒ 写显式禁用 preset_rules.deny(两层共用; 显式 deny 胜过正面清单保留, 是唯一能裁「显式保留」条目的通道);
+			 *   ② 取消勾选 ⇒ 移出显式禁用; 条目若同时被 main_deny 点名且**未被正面清单保留** ⇒ 界面锁定(取消也放不开), 这里兜底拒写
+			 *      (与下方负面叠加制的拒写同口径); 被正面清单显式保留的 ⇒ 移出显式禁用后即回到「显式保留」态, 不动负面名单;
+			 *      来自角色加裁(main_preset_extra_deny / 回落共用键)且未被保留的 ⇒ 落穿到下方负面叠加制的专属键增删逻辑。 */
 			if (disabled && !hasCtxName(ex, name)) return setRoleExplicitDeny(d, preset, [...ex, name]);   /* [第七轮] 别名已在则不重复加 */
 			if (disabled) return d;
+			const kCtxKept = ctxKeptOf(roleEffectiveAllow(d, preset));   /* [v0.20.1] 正面清单显式保留的段/上下文的「种类:裸名」键集(宿主 :3722 / :3725) */
 			const kOwn0 = objOf(d.main_preset_extra_deny)[preset];
 			const kShared0 = arrList(objOf(d.preset_extra_deny)[preset]);
-			const kInOverlay = hasCtxName(Array.isArray(kOwn0) ? kOwn0 : (kShared0.length > 0 ? kShared0 : []), name);
-			const kInMain = hasCtxName(arrList(d.main_deny), name);
-			if (!kInOverlay && !kInMain) {   /* 只在显式禁用里(或哪都不在): 取消 = 移出显式禁用(按宿主口径比较, 防别名残留) */
+			const kInOverlay = hasCtxName(ctxNegCutOf(Array.isArray(kOwn0) ? kOwn0 : (kShared0.length > 0 ? kShared0 : []), kCtxKept), name);   /* [v0.20.1] 角色加裁点名且未被正面清单保留(宿主 :3749–:3754, 按规范化键) */
+			const kInMain = hasCtxName(ctxNegCutOf(arrList(d.main_deny), kCtxKept), name);   /* [v0.20.1] main_deny 点名且未被正面清单保留(宿主 :3754, 按规范化键) */
+			if (kInMain) return d;   /* 继承自 main_deny(未被正面清单保留): 只读 —— 界面锁定, 绕过界面触发也不写(与下方负面叠加制的拒写同口径) */
+			if (!kInOverlay) {   /* 只在显式禁用里(或哪都不在; 含被正面清单显式保留、负面名单不再作废的): 取消 = 移出显式禁用(按宿主口径比较, 防别名残留) */
 				if (!disabled && hasCtxName(ex, name)) return setRoleExplicitDeny(d, preset, ex.filter((x) => !hostSame(x, name)));
 				return d;
 			}
-			if (kInMain) return d;   /* 继承自 main_deny: 只读(与下方负面叠加制的拒写同口径) */
 			/* 取消一条来自角色加裁的段/上下文(或同时在显式禁用里) ⇒ 不 return, 直接落穿到下方负面叠加制(那里会再移出显式禁用并做专属键增删) */
 		}
 		/* 主会话负面叠加制: 两个**独立**的落盘动作 —— ① preset_rules.deny 的移除(显式禁用两层共用, 与专属键无关);
@@ -692,7 +733,11 @@ window.__ModuleLoader__.load({
 			 * 该键未配而共用键 preset_extra_deny 里有条目时(宿主回落), 增删前先把回落名单**物化**进专属键 —— 不动共用键。
 			 * ★ 专属键删空 = 宿主重新回落共用键。0.18.0 起宿主保存时保留显式空数组(= 明确「主会话侧不叠加」)⇒ 写 [];
 			 *   旧宿主保存会丢弃 [] ⇒ 共用键非空时已取消的条目会复活 ⇒ 不执行(界面同样锁定)。 */
-			if (hasCtxName(arrList(d.main_deny), name)) return d;   /* [第七轮] 与显示侧同口径 */
+		/* [v0.20.1] 下方守卫用的 main_deny「仍在裁」名单: keep-only 下段/上下文条目若被正面清单显式保留则不再作废(宿主 :3725 / :3754, 按规范化键比较) ——
+			 * 那种行在界面上的在裁只可能来自角色加裁(可取消), 从上方落穿到这里时不能被「main_deny 里有同名」误拦;
+			 * 非 keep-only(负面叠加制)保持原表; keep-only 下只留仍在裁的前缀条目 ⇒ 对自有层工具行恒不命中(main_deny 的工具名本就不叠加)。 */
+			const mainCut = roleKeepOnly(d, preset) ? ctxNegCutOf(arrList(d.main_deny), ctxKeptOf(roleEffectiveAllow(d, preset))) : arrList(d.main_deny);
+			if (hasCtxName(mainCut, name)) return d;   /* [第七轮] 与显示侧同口径 */
 			const own0 = objOf(d.main_preset_extra_deny)[preset];
 			const shared0 = arrList(objOf(d.preset_extra_deny)[preset]);
 			const viaFb = !Array.isArray(own0) && shared0.length > 0;
@@ -1991,7 +2036,8 @@ window.__ModuleLoader__.load({
 			 * (前缀条目与自有层件不进 lock —— 探针 W2), 也不含逐 agent 的 known/ownNow 分类(以 explain_gate 为准)。
 			 * 面板与宿主是否分叉由差分探针 probe-panel-host-parity 把关: 同一份配置两边并排跑, 逐行比对(含保存往返)。
 			 * 返回 { on, why, writesAllow(取消会写 preset_allow), 			 *       cross(两层共用 / 回落耦合 ⇒ 行内徽标), crossLevel(false | "structural" 需确认 | "member" 只标), fixed(只读), stranded(旧宿主下取消会回落复活),
-			 *       ineffective(名单里有但宿主不认), neverCut(保护集 / 必需: 宿主不裁) } */
+			 *       ineffective(自有层工具: 负面名单里有但正面清单制下工具名不叠加), kept([v0.20.1] 段/上下文: 被负面名单点名但正面清单显式保留 ⇒ 不在裁),
+			 *       neverCut(保护集 / 必需: 宿主不裁) } */
 			/* [v0.18.1] 上下文治理各级折叠按钮的共用样式(全局区 renderCtxSection 与角色页 renderRoleCtx) */
 			const foldBtnSty = { background: "transparent", border: "none", color: "inherit", font: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", gap: 6, width: "100%", padding: "2px 0", boxSizing: "border-box", fontSize: 12 };
 			const ctxSecPfx = (ctxPrefixes && typeof ctxPrefixes.section === "string" && ctxPrefixes.section) || CTX_PREFIX_FALLBACK.section;
@@ -2013,7 +2059,7 @@ window.__ModuleLoader__.load({
 				const rulesOk = roleRulesValid(recRaw);
 				const rec = objOf(recRaw);
 				const explicit = rulesOk ? roleExplicitDeny(draft, role) : [];
-				const base = hostBaseline(draft), gMain = arrList(draft.main_deny);   /* 成员判定按宿主口径原样比较 */
+				const base = hostBaseline(draft), mainRaw = arrList(draft.main_deny);   /* 成员判定按宿主口径原样比较; [v0.20.1] main_deny 原表(keep-only 下「仍在裁」的子集见下方 gMain) */
 				const subAllowRaw = objOf(draft.preset_allow)[role];
 				const subAllow = arrList(subAllowRaw), subExtra = arrList(objOf(draft.preset_extra_deny)[role]);
 				const mpa = objOf(draft.main_preset_allow)[role];
@@ -2026,27 +2072,39 @@ window.__ModuleLoader__.load({
 						if (hasCtxName(explicit, full)) return { on: true, writesAllow, cross: true, why: "显式禁用(preset_rules.deny: 无豁免) — ⚠ 两层共用: 在此取消会同时放开同名主会话角色(它的最终态还取决于底线 / 加裁)" };
 						if (hasCtxName(subExtra, full)) return { on: true, writesAllow, cross: fb, why: "角色加裁(preset_extra_deny)" + (fb ? " ⚠ 该角色未配 main_preset_extra_deny, 同名主会话角色经回落一并加裁" : "") };
 						if (hasCtxName(base, full)) return hasCtxName(subAllow, full)
-							? { on: false, cross: !mainExplicitAllow, why: "角色放行(preset_allow)" + (mainExplicitAllow ? "" : " ⚠ 该键同时是同名主会话角色的 keep-only 正面清单(未显式配正面清单时)") }
+							? { on: false, cross: !mainExplicitAllow, why: "角色放行(preset_allow)" + (mainExplicitAllow ? "" : " ⚠ 该键同时是同名主会话角色的 keep-only 正面清单(未显式配正面清单时)" + (kind === "ownTools" ? "" : "; 段 / 上下文条目在主会话侧 = 该角色的「显式保留」(负面名单里的同名条目不再作废它; 宿主 v0.20.1)")) }
 							: { on: true, writesAllow, why: "继承全局底线(baseline_deny)" };
 						return { on: false, why: hasCtxName(subAllow, full) ? "角色放行(冗余: 该条目不在全局底线里)" : "未禁(继承全局)" };
 					}
 					const effAllow = roleEffectiveAllow(draft, role);
 					const viaFallback = !Array.isArray(mExtraRaw) && subExtra.length > 0;
 					const overlay = Array.isArray(mExtraRaw) ? mExtraRaw : (viaFallback ? subExtra : []);
-					const inAllowChannel = hasCtxName(subAllow, full) || hasCtxName(arrList(mpa), full) || (rulesOk && Array.isArray(rec.allow) ? hasCtxName(strList(rec.allow), full) : false);
+					/* [v0.20.1] 段/上下文行 × keep-only: 镜像宿主「负面名单 − 正面清单显式保留」(host.v2.mjs :3722 / :3725 / :3749–:3754; 见 ctxKeptOf)。
+					 *   gMain / overlayCut = 负面名单里**仍在裁**的前缀条目; 自有层工具行与非 keep-only 保持原表(不受正面清单影响 / 无保留可言)。
+					 *   ★ 按规范化键比较: 「保留」看的是「种类:裸名」键(宿主 bareContextKey, :532)—— 别名条目(如「section: x 」)与规范写法等价, 同样算保留;
+					 *     section:x 与 context:x 是两个键, 不互认。 */
+					const koCtx = effAllow !== null && kind !== "ownTools";
+					const ctxKeptKeys = koCtx ? ctxKeptOf(effAllow) : new Set();   /* 键集 Set<string>; 非 keep-only 的行给空集(下方 koCtx 为假时不走剔除) */
+					const gMain = koCtx ? ctxNegCutOf(mainRaw, ctxKeptKeys) : mainRaw;
+					const overlayCut = koCtx ? ctxNegCutOf(overlay, ctxKeptKeys) : overlay;
+					const keptByAllow = koCtx && !hasCtxName(gMain, full) && !hasCtxName(overlayCut, full) && (hasCtxName(mainRaw, full) || hasCtxName(overlay, full));   /* 被负面名单点名, 但正面清单显式保留了它 */
+					const cutByMain = koCtx && hasCtxName(gMain, full);   /* main_deny 点名且未被正面清单保留 ⇒ 与显式禁用同在时取消也放不开 */
 					if (effAllow !== null) {
 						if (kind === "ownTools" && isMcpName(full)) return hasCtxName(effAllow, full)
 							? { on: false, fixed: true, why: "按需 MCP 自有层工具: 在正面清单内 ⇒ 执行 guard 放行(显式禁用对它不生效)" }
 							: { on: true, fixed: true, why: "按需 MCP 自有层工具: 不在正面清单 ⇒ 执行 guard 拒(与负面名单无关; 要放开去下方正面清单编辑器)" };
-						/* [v0.19.1·对齐宿主] 依据 host.v2.mjs gateMain 的 allow 分支: 传给 applyContextRule 的名单 =
-						 *   [main_deny, 角色加裁 extraDeny, 显式禁用 explicitDeny] 三源里的全部前缀/上下文条目 + explicitDeny 点名的工具名;
+						/* [v0.20.1·对齐宿主改义] 依据 host.v2.mjs gateMain 的 allow 分支(:3722–:3758; 保留按 :3725 / :3754 的规范化键): 传给 applyContextRule 的名单 =
+						 *   [负面名单(main_deny + 角色加裁)里的前缀条目 − 正面清单显式保留的] ∪ [显式禁用 explicitDeny 的前缀条目] + explicitDeny 点名的工具名;
 						 *   main_deny / 角色加裁的**工具名不传**(存量"不叠加"语义)。⇒
 						 *   · 自有层工具行: 只有显式禁用能裁;
-						 *   · 段/上下文行: 落到下方与负面叠加制同一套判定(main_deny 继承 = 只读; 角色加裁 = 可取消; 其余未禁)。
-						 *   (旧口径「正面清单制下负面名单里的段/上下文不继承、不生效」自宿主 v0.18.7 起陈旧: 会造成工具裁了、配套段没裁的半裁状态。) */
-						if (hasCtxName(explicit, full)) return { on: true, cross: true, why: kind === "ownTools"
+						 *   · 段/上下文行: 被负面名单点名且未被正面清单保留 = 在裁(main_deny 继承 = 只读; 角色加裁 = 可取消); 被正面清单显式保留 = 不在裁(kept);
+						 *     两边都没点名 = 不裁(不猜「名单外全裁」)。
+						 *   (更早的「正面清单制下负面名单里的段/上下文不继承、不生效」与「正面清单里的前缀条目宿主不支持 ⇒ 忽略」两个口径, 分别自宿主 v0.18.7 / v0.20.1 起陈旧。) */
+						if (hasCtxName(explicit, full)) return { on: true, cross: true, ...(cutByMain ? { fixed: true } : {}), why: kind === "ownTools"
 							? "显式禁用(preset_rules.deny): 正面清单模式下自有层工具只有这一条通道能裁(宿主经自有层规则隐藏 + guard 拒调)"
-							: "显式禁用(preset_rules.deny: 无豁免) — 正面清单制下段/上下文同样生效" };
+							: "显式禁用(preset_rules.deny: 无豁免) — 正面清单制下段/上下文同样生效" + (cutByMain
+								? "; 同时继承 main_deny 且未被正面清单显式保留 ⇒ 取消也放不开, 此处只读(要放开: 先到「📋 全局工具面」取消 main_deny 里的这一条, 或把它写进本角色正面清单显式保留, 再回来取消显式禁用)"
+								: (keptByAllow ? "; 这一条已被正面清单显式保留, 但显式 deny 优先 ⇒ 照裁(取消勾选即回到「显式保留」)" : "")) };
 						if (kind === "ownTools") {
 							const inNegTool = hasCtxName(gMain, full) || hasCtxName(overlay, full);
 							return { on: false, ineffective: inNegTool, why: inNegTool
@@ -2054,13 +2112,14 @@ window.__ModuleLoader__.load({
 								: "未禁(自有层工具不受正面清单影响; 只有显式禁用能裁它)" };
 						}
 					}
-					const ko = effAllow !== null;   /* [v0.19.1] 正面清单制: 上下文行公式与负面叠加制相同, 只影响下方文案 */
-					if (hasCtxName(gMain, full)) return { on: true, fixed: true, why: "继承主会话全局名单(main_deny)" + (ko ? "里的段/上下文条目: 正面清单制下同样生效" : "") + "; 要放开请到「📋 全局工具面」的「🧩 上下文治理」区" };
-					const inExplicit = hasCtxName(explicit, full), inOverlay = hasCtxName(overlay, full);
+					const ko = effAllow !== null;   /* [v0.19.1] 正面清单制; [v0.20.1] 段/上下文行按「负面名单 − 正面清单显式保留」求值(见上方 gMain / overlayCut / keptByAllow) */
+					if (keptByAllow) return { on: false, kept: true, why: "显式保留(正面清单里点名了这一条): 负面名单(main_deny / 角色加裁)里的同名条目不再作废它; 只有 preset_rules.deny 点名才裁 —— 勾选=写入显式禁用" };
+					if (hasCtxName(gMain, full)) return { on: true, fixed: true, why: "继承主会话全局名单(main_deny)" + (ko ? "里的段/上下文条目: 正面清单未显式保留这一条 ⇒ 正面清单制下同样生效; 要放开: 把这一条(带 section: / context: 前缀)写进本角色正面清单 = 显式保留, 或到「📋 全局工具面」的「🧩 上下文治理」区取消 main_deny" : "; 要放开请到「📋 全局工具面」的「🧩 上下文治理」区") };
+					const inExplicit = hasCtxName(explicit, full), inOverlay = hasCtxName(overlayCut, full);
 					if (inOverlay) {
 						const rest = overlay.filter((x) => !hostSame(x, full));
 						const stranded = !hostKeepsEmpty && rest.length === 0 && subExtra.length > 0;
-						const lead = (viaFallback ? "经回落继承子代理侧加裁(preset_extra_deny; 该角色未配 main_preset_extra_deny)" : "角色加裁(main_preset_extra_deny)") + (inExplicit ? " + 显式禁用(preset_rules.deny)" : "") + (ko ? " — 正面清单制下段/上下文照常生效(只有工具名不叠加)" : "");
+						const lead = (viaFallback ? "经回落继承子代理侧加裁(preset_extra_deny; 该角色未配 main_preset_extra_deny)" : "角色加裁(main_preset_extra_deny)") + (inExplicit ? " + 显式禁用(preset_rules.deny)" : "") + (ko ? " — 正面清单未显式保留这一条 ⇒ 角色加裁在正面清单制下照常生效(把这一条写进本角色正面清单即可保留)" : "");
 						const sharedNote = inExplicit ? " — ⚠ preset_rules.deny 两层共用: 在此取消会同时移出同名子代角色的显式禁用" : "";
 						const tail = (viaFallback && !stranded) ? "。在这里取消 = 为该角色建立主会话专属键(其余回落条目保留)" : "";
 						const strandWhy = stranded
@@ -2072,7 +2131,9 @@ window.__ModuleLoader__.load({
 					}
 					if (inExplicit) return { on: true, cross: true, why: "显式禁用(preset_rules.deny) — ⚠ 两层共用: 同名子代角色同样禁用; 在此取消会同时移出它的显式禁用(它的最终态还取决于底线 / 加裁)" };
 					if (Array.isArray(mExtraRaw) && mExtraRaw.length === 0 && hasCtxName(subExtra, full)) return { on: false, why: ko ? "未禁(主会话专属键为显式空: 不回落共用键)" : "未禁(主会话专属键为显式空: 不回落共用键; 子代理角色仍禁这一条)" };
-					return { on: false, ineffective: ko && inAllowChannel, why: ko ? (inAllowChannel ? "⚠ 写在正面清单通道里: 宿主对段/上下文前缀条目不支持, 已忽略" : "未禁(正面清单模式下默认放行; 勾选=写入显式禁用 preset_rules.deny, 两层共用)") : "未禁(继承全局)" };
+					/* [v0.20.1] 正面清单里的前缀条目不再「被忽略」: 被负面名单点名的 ⇒ 上方 keptByAllow 分支(显式保留); 未被点名的 ⇒ 本就不裁,
+					 *   与「正面清单是否点名」无关(宿主不猜名单外全裁)。 */
+					return { on: false, why: ko ? "未禁(负面名单未点名这一条 ⇒ 正面清单制下不裁; 正面清单对段/上下文没有「名单外全裁」的定义; 勾选=写入显式禁用 preset_rules.deny, 两层共用)" : "未禁(继承全局)" };
 				})();
 			if (layer === "sub") {
 				st.crossLevel = allowWriteCrosses(draft, role, full, !st.on);   /* false | "structural" | "member" —— 与 writer 守护同源 */
@@ -2156,7 +2217,7 @@ window.__ModuleLoader__.load({
 					else if (kind === "contexts" && row.required) lock = "必需上下文: 宿主不会裁(命中 ⇒ 告警 + 台账)";
 					const how = what[kind] + "(" + effect[kind] + ")";
 					const title = (layer === "main"
-						? "勾选=把 " + full + " 写入 main_deny: 之后创建/恢复的主会话不再带入" + how + "; 子代理不受影响; 随保存落盘"
+						? "勾选=把 " + full + " 写入 main_deny: 之后创建/恢复的主会话不再带入" + how + "; 子代理不受影响; 在正面清单里显式保留了这一条的 keep-only 角色除外(见行上「角色例外」; 宿主 v0.20.1); 随保存落盘"
 						: "勾选=把 " + full + " 写入 baseline_deny: 之后创建/恢复的子代理不再带入" + how + "; 可按角色豁免; 随保存落盘")
 						+ (lock ? "\n" + lock + (on ? "(名单里已有此名: 取消勾选即移出)" : "") : "");
 					return h("input", { type: "checkbox", checked: on, disabled: !!lock && !on, onChange: () => (layer === "main" ? toggleMain(full) : toggleName(full)), title });
@@ -2316,7 +2377,8 @@ window.__ModuleLoader__.load({
 				const mExtraRaw = objOf(draft.main_preset_extra_deny)[role];
 				const viaFallback = !Array.isArray(mExtraRaw) && subExtra.length > 0;
 				const mainOverlay = Array.isArray(mExtraRaw) ? mExtraRaw : (viaFallback ? subExtra : []);
-				/* deny 型名单(宿主 contextProtectedHits 扫这些: 写了保护集会让整次保存被拒) 与正面清单通道(宿主忽略前缀条目)分开看 */
+				/* deny 型名单(宿主 contextProtectedHits 扫这些: 写了保护集会让整次保存被拒) 与正面清单通道分开看。
+			 * [v0.20.1] 正面清单通道里的段/上下文条目 = 该角色主会话的「显式保留」(宿主不再忽略); 这里的 inAllowLists 只用于保护集 / 必需上下文行的「冗余」标注 */
 				const denyLists = [hostBaseline(draft), arrList(draft.main_deny), subExtra, mainOverlay, rawExplicit];
 				const allowLists = [subAllow, arrList(objOf(draft.main_preset_allow)[role]), (rulesOk ? strList(objOf(objOf(draft.preset_rules)[role]).allow) : [])];
 				const lists = denyLists.concat(allowLists);
@@ -2352,9 +2414,10 @@ window.__ModuleLoader__.load({
 						row.seen ? (kind === "ownTools" ? "定义体量≈" : "") + fmtBytes(row.bytes) + (row.samples ? " · 观测 " + row.samples + " 次" : "") + (row.firstSeen ? " · 首见 " + fmtLocal(row.firstSeen) : "") + (row.lastSeen ? " · 最近 " + fmtLocal(row.lastSeen) : "") : "名单里有、运行时未观测到(字节未知)",
 						"该角色当前: " + (st.on ? "禁用" : "未禁") + "(" + st.why + ")",
 						st.neverCut ? "宿主不裁(不可勾选)" : "",
-						st.fixed ? "只读: 由正面清单决定(不可勾选)" : "",
+						st.fixed ? "只读(不可勾选; 原因见「该角色当前」)" : "",
+						st.kept ? "显式保留: 正面清单点名了这一条, 负面名单里的同名条目不再作废它(只有 preset_rules.deny 点名才裁)" : "",
 						st.stranded ? "旧宿主下取消会回落复活(不可在此取消)" : "",
-						st.ineffective ? "名单里有但宿主忽略, 不生效" : "",
+						st.ineffective ? "负面名单里有这一件, 但该角色启用了正面清单 ⇒ 工具名不叠加, 不生效" : "",
 						rulesBlocked ? "preset_rules 配置非法, 本表暂不写入(不可勾选)" : "",
 						st.crossLevel ? (st.crossLevel === "structural" ? "⚠跨层·需确认(勾选前弹确认)" : "⚠跨层(直接执行但波及另一层)") : "",
 						(st.cross || st.extraFeedsMain) ? "⚠ 与另一层同名角色耦合(改前看面板悬停说明)" : "",
@@ -2389,14 +2452,19 @@ window.__ModuleLoader__.load({
 						};
 						const onChange = () => commitRoleContext();
 						const inDeny = inDenyLists(full), inAllow = inAllowLists(full);
+						/* [v0.20.1] 跨层(member 级)徽标的悬停说明按行类型分开: 工具名 = 主会话放行名单 / guard 变化; 段/上下文条目 = 同名主会话角色的「显式保留」增减(宿主 v0.20.1 起认它)。 */
+						const crossCtxWhy = () => "这次勾选增删了 preset_allow[" + role + "] 里的" + (kind === "ownTools"
+							? "工具名 —— 该键同时是同名主会话角色的 keep-only 正面清单(它未显式配 main_preset_allow / preset_rules.allow) ⇒ 它的放行名单 / 按需 MCP guard 随之变化"
+							: "段 / 上下文条目 —— 该键同时是同名主会话角色的 keep-only 正面清单(它未显式配 main_preset_allow / preset_rules.allow) ⇒ 这一条对那个主会话角色是「显式保留」: 写入 = 负面名单(main_deny / 角色加裁)里的同名条目不再作废它, 移除 = 恢复作废(preset_rules.deny 点名的始终照裁)")
+							+ "。直接执行, 不弹确认(不切换主会话模式; 新建 / 删空键才需确认)。";
 						const tip = [
 							"处置: " + effect[kind],
 							st.neverCut
 								? st.why + (inDeny
 									? (isProt ? "; 名单里有此名: 宿主不裁, 且会让整次保存被拒绝 —— 请在下方原始 JSON 删掉它" : "; 名单里有此名: 宿主不裁 —— 可在下方原始 JSON 删掉它")
-									: (inAllow ? "; 写在正面清单通道里: 宿主忽略, 不生效" : ""))
+									: (inAllow ? "; 写在豁免集 / 正面清单通道里: 冗余(宿主对这一条本就不裁), 不产生效果" : ""))
 								: "状态: " + st.why,
-							st.crossLevel ? (st.crossLevel === "structural" ? "需确认后执行: " : "⚠跨层: ") + confirmWhy : "",
+							st.crossLevel ? (st.crossLevel === "structural" ? "需确认后执行: " + confirmWhy : "⚠跨层: " + crossCtxWhy()) : "",
 							st.extraFeedsMain ? "⚠跨层: 这次勾选写入 preset_extra_deny[" + role + "]; 该角色未配主会话专属键(main_preset_extra_deny), 同名主会话角色走负面叠加时经宿主回落同样加裁这一条(直接执行)。需要两层不同时, 先到「🧭 主会话与访问」页在该角色的表里勾一条或取消一条(即建立专属键)。" : "",
 							rulesBlocked ? "preset_rules[" + role + "] 配置非法, 宿主整体忽略该记录; 修正前这里不写入" : "",
 						].filter(Boolean).join("\n");
@@ -2404,8 +2472,9 @@ window.__ModuleLoader__.load({
 							h("td", { style: { ...td, fontFamily: "monospace", fontSize: 11, whiteSpace: "normal" }, title: row.seen ? "最近一次组装观测到的字节数" : "名单里有、运行时未观测到(名字可能已漂移; 观测到即按名单处置)" }, row.name,
 								st.neverCut ? tag(isProt ? "🔒保护" : "必需", isProt ? "#e8a33d" : "#6af", st.why) : null,
 								st.neverCut && inDeny ? tag("名单内有: 不生效" + (isProt ? ", 保存会被拒" : ""), "#c66", isProt ? "宿主不裁此名; 写了它会让整次保存被拒绝" : "宿主不裁此名; 可在原始 JSON 删掉") : null,
-								st.neverCut && !inDeny && inAllow ? tag("写在正面清单通道: 宿主忽略", "#c66", "宿主对正面清单通道里的段 / 上下文条目不支持, 已忽略; 此名不生效") : null,
-								st.crossLevel ? tag(st.crossLevel === "structural" ? "⚠跨层·需确认" : "⚠跨层", "#e8a33d", confirmWhy) : null,
+								st.neverCut && !inDeny && inAllow ? tag("写在豁免 / 正面清单通道: 冗余", "#c66", "宿主对核心保护集 / 必需上下文本就不裁 ⇒ 写在豁免集(子代)或正面清单(主会话: 自宿主 v0.20.1 起 = 显式保留)里都不产生效果; 不会导致保存被拒, 可在下方原始 JSON 删掉") : null,
+								st.kept ? tag("✓显式保留", "#7fd4a8", "正面清单里点名了这一条(按「种类:裸名」键比较: 别名写法「section: x 」≡「section:x」; 段与上下文是两个键) ⇒ 负面名单(main_deny / 角色加裁)里的同名条目对该角色主会话不再作废; 只有 preset_rules.deny 点名才裁(宿主 v0.20.1)") : null,
+								st.crossLevel ? tag(st.crossLevel === "structural" ? "⚠跨层·需确认" : "⚠跨层", "#e8a33d", st.crossLevel === "structural" ? confirmWhy : crossCtxWhy()) : null,
 								st.extraFeedsMain ? tag("⚠跨层", "#e8a33d", "加裁经回落作用于同名主会话角色: 该角色未配 main_preset_extra_deny, 同名主会话走负面叠加时经宿主回落同样加裁这一条") : null,
 								st.cross ? tag("⚠两层共用", "#e8a33d", "这一条同时作用于同名的另一层角色(子代理角色 / 主会话角色同一个 preset id)" + (st.why ? ": " + st.why : "")) : null,
 								!row.seen ? tag("⚠未观测", "#c66", "名单里有、运行时未观测到") : null,
@@ -2441,15 +2510,15 @@ window.__ModuleLoader__.load({
 					isSub
 						? h("p", { style: pSty }, "与上方工具表走**同一套角色名单**, 口径不同: 工具表是「加裁 / 放行」且不计显式禁用, 本表是「最终禁用」。勾选 = 该角色子代最终禁用; 不在全局底线里的条目勾选 ⇒ 记为该角色加裁; 继承自底线的条目取消 ⇒ 记为该角色放行; 与全局相同的选择不留下额外规则。对之后创建的该角色子代理生效, 运行中会话不变。")
 						: h("p", { style: pSty }, keepOnly
-							? "⚠ 该角色启用了正面清单(" + (rulesOk && Array.isArray(objOf(objOf(draft.preset_rules)[role]).allow) ? "preset_rules.allow" : (saveNorm(objOf(draft.main_preset_allow)[role]).length > 0) ? "main_preset_allow" : "回落共用键 preset_allow") + "): 段 / 动态上下文 / 非 MCP 的自有层工具**不继承** main_deny 与角色加裁, 只认本角色的显式禁用 —— 勾选写入 preset_rules.deny(⚠ 两层共用: 同名子代角色同样禁用); 按需 MCP 自有层工具只看是否在正面清单内(在 = 放行, 不在 = guard 拒), 此处只读。对之后创建/恢复的该角色主会话生效。"
+							? "⚠ 该角色启用了正面清单(" + (rulesOk && Array.isArray(objOf(objOf(draft.preset_rules)[role]).allow) ? "preset_rules.allow" : (saveNorm(objOf(draft.main_preset_allow)[role]).length > 0) ? "main_preset_allow" : "回落共用键 preset_allow") + "): 段 / 动态上下文按「负面名单 − 正面清单显式保留」生效 —— 负面名单(main_deny / 角色加裁)里点名的照裁, 但**正面清单里显式点名的 = 显式保留**(负面名单里的同名条目不再作废它); preset_rules.deny 显式点名的照裁(显式 deny 优先); 两边都没点名的 = 不裁(不猜「名单外全裁」)。本表勾选写入 preset_rules.deny(⚠ 两层共用: 同名子代角色同样禁用); 被正面清单保留的行带「✓显式保留」标记。非 MCP 的自有层工具**不继承** main_deny 与角色加裁, 只认本角色的显式禁用; 按需 MCP 自有层工具只看是否在正面清单内(在 = 放行, 不在 = guard 拒), 此处只读。对之后创建/恢复的该角色主会话生效。"
 							: "上方工具表是「角色叠加」口径(不反映 main_deny 继承, 也不计显式禁用); 本表是「最终禁用」口径: 勾选 = 该角色的上层主会话不再带入该项(写入 main_preset_extra_deny); 继承自 main_deny 的条目在这里只能查看, 要放开去「📋 全局工具面」。对之后创建/恢复的该角色主会话生效, 运行中会话不变。"),
 					!rulesOk ? h("p", { style: badSty }, "⚠ preset_rules[" + role + "] 配置非法 —— 宿主**整体忽略**该记录(deny / exempt / allow 一并作废), 请在下方原始 JSON 修正; 修正前本表不显示它的效果。") : null,
 					isSub ? h("p", { style: pSty }, "用 dispatch_composed(能力标签)派出的子代只看全局底线, 不看这里的角色设置。") : null,
 !isSub && viaFallback ? h("p", { style: warnSty }, "⚠ 该角色未配主会话专属键(main_preset_extra_deny): 子代理角色页给它加裁的工具与上下文条目(preset_extra_deny)经宿主回落同样作用于本角色的主会话 —— 需要两侧不同时, 在本表勾一条或取消一条即建立专属键(会把当前回落的条目一并写入)。") : null,
 					Array.isArray(objOf(draft.main_preset_allow)[role]) && saveNorm(objOf(draft.main_preset_allow)[role]).length === 0 ? h("p", { style: badSty }, "⚠ 正面清单已清空(草稿): 宿主保存时会丢弃空清单 ⇒ 保存后回到「未配置」 —— 该角色没有共用键 preset_allow 时为负面叠加, 有则回落它(主会话侧同为 keep-only; 见下方提示)。若这份空清单已经落盘(手写 [] 且尚未保存), 当前运行中的该角色主会话按空清单**裁光全部可裁工具**(本表按保存后语义显示, 与运行时不同)。要只留少数几件, 请先勾再保存。") : null,
-					keepOnly && roleEffectiveAllow(draft, role).length === 0 ? h("p", { style: badSty }, "⚠ 正面清单为空(preset_rules.allow 或回落来源 preset_allow 是空数组; 清单内工具均未注册时结果相同): 该角色的主会话可裁工具全部不可见、不在清单内的按需 MCP 工具全被 guard 拒; 段 / 上下文 / 非 MCP 自有层件不受影响。这只能由手写配置产生 —— 请核对是否有意为之。") : null,
+					keepOnly && stripCtxNames(roleEffectiveAllow(draft, role), ctxPrefixes).length === 0 ? h("p", { style: badSty }, "⚠ 正面清单为空(preset_rules.allow 或回落来源 preset_allow 是空数组; 清单内工具均未注册、或清单里只写了段 / 上下文条目时结果相同): 该角色的主会话可裁工具全部不可见、不在清单内的按需 MCP 工具全被 guard 拒; 段 / 上下文不受正面清单影响(仍只裁负面名单点名的; 空清单没有显式保留), 非 MCP 自有层件只认显式禁用。这只能由手写配置产生 —— 请核对是否有意为之。") : null,
 					isSub && viaFallback && !roleKeepOnly(draft, role) ? h("p", { style: warnSty }, "⚠ 该角色未配主会话专属键(main_preset_extra_deny): 这里的加裁经宿主回落同样作用于同名的上层主会话角色 —— 需要两侧不同时, 先到「🧭 主会话与访问」页在该角色的上下文治理表里勾一条或取消一条(即建立专属键, 会把当前回落的条目一并写入)。") : null,
-					isSub && !canExempt ? h("p", { style: warnSty }, "⚠ 该角色的 preset_allow 同时是同名主会话角色的 keep-only 正面清单来源(未显式配 main_preset_allow / preset_rules.allow)。本表与上方工具表同一政策: 新建 / 删空 preset_allow 的勾选带「⚠跨层·需确认」, 执行前弹确认(后果见悬停); 键内增删工具名带「⚠跨层」, 直接执行; 只增删带前缀的段 / 上下文条目不标不拦(主会话忽略它们)。") : null,
+					isSub && !canExempt ? h("p", { style: warnSty }, "⚠ 该角色的 preset_allow 同时是同名主会话角色的 keep-only 正面清单来源(未显式配 main_preset_allow / preset_rules.allow)。本表与上方工具表同一政策: 新建 / 删空 preset_allow 的勾选带「⚠跨层·需确认」, 执行前弹确认(后果见悬停); 键内增删工具名带「⚠跨层」, 直接执行; 增删带前缀的段 / 上下文条目同样带「⚠跨层」并直接执行(自宿主 v0.20.1 起, 该键里的段 / 上下文条目是同名主会话角色的「显式保留」: 负面名单里的同名条目不再作废它)。") : null,
 					table("sections", secRows, "系统提示静态段; 按字节降序"),
 					table("contexts", conRows, "「必需」= 宿主不会裁, 不可勾选"),
 					table("ownTools", ownRows, "字节为定义体量估算(≈); 名单里不带前缀")));
@@ -2961,7 +3030,7 @@ h("div", { style: { flex: 1, minWidth: 240 } },
 							 *      主会话侧是 **keep-only** 正面清单(与子代侧的「豁免」语义相反)
 							 *      ⇒ 台账记 allow-fallback 事件, 面板提示「建议拆分双语义键」;
 							 *   ⑤ 只作用于 **depth0 主会话**; 子代走另一套通道(「子代理按角色」页)。 */
-							h("p", { style: { fontSize: 11, opacity: 0.75, margin: "0 0 6px" } }, "★ 生效逻辑: **主会话创建/恢复的那一刻**判定 ⇒ 取 main_preset_extra_deny[角色](该键缺失时回落共用键 preset_extra_deny[角色])并与 main_deny **叠加**(负面叠加制); 若该角色配了 main_preset_allow(正面清单)⇒ 名单即全部, **不再叠加** main_deny。"),
+							h("p", { style: { fontSize: 11, opacity: 0.75, margin: "0 0 6px" } }, "★ 生效逻辑: **主会话创建/恢复的那一刻**判定 ⇒ 取 main_preset_extra_deny[角色](该键缺失时回落共用键 preset_extra_deny[角色])并与 main_deny **叠加**(负面叠加制); 若该角色配了 main_preset_allow(正面清单)⇒ 名单即全部, **不再叠加** main_deny(指工具名; 段 / 上下文条目另算: 负面名单里点名的照裁, 正面清单里显式点名的 = 显式保留, 见下方「🧩 上下文治理(本角色)」表)。"),
 							h("p", { style: { fontSize: 11, opacity: 0.75, margin: "0 0 6px" } }, "★ 作用域: 只作用于 **depth0 主会话**; 子代不受此表影响(子代在「子代理按角色」页)。未配 main_preset_allow 时会回落共用键 preset_allow[角色], 而它在主会话侧是 keep-only 正面清单(与子代侧语义相反)⇒ 台账记 allow-fallback 事件, 建议用下方「拆分」消除双语义。"),
 							h("div", { style: { display: "flex", alignItems: "center", gap: 8, margin: "8px 0", flexWrap: "wrap" } },
 								h("span", { style: { fontSize: 12 } }, "角色:"),
@@ -2989,7 +3058,7 @@ h("div", { style: { flex: 1, minWidth: 240 } },
 														h("div", { style: { border: "1px solid rgba(120,200,120,.3)", borderRadius: 6, padding: 8, marginTop: 10, background: "rgba(120,200,120,.04)" } },
 								h("b", { style: { fontSize: 12 } }, "🎯 正面清单(main_preset_allow) — 勾选=保留该件"),
 								h("div", { style: { fontSize: 11, opacity: 0.75, marginTop: 2 } }, "角色 ", h("b", null, mpaRole || "(未选)"), " · 来源: ", mpaSource),
-								h("div", { style: { fontSize: 11, color: "#e8a33d", marginTop: 4 } }, "⚠ keep-only: 启用后未勾选的件一律裁掉(含官方核心工具, 保存时提醒并要求确认); 名单即全部, 不再叠加 main_deny; 空清单[]在草稿里=显式裁掉全部; 但宿主保存时会丢弃空清单 ⇒ 清空后请至少勾一件再保存, 否则保存后回到「未配置」(负面叠加)。"),
+								h("div", { style: { fontSize: 11, color: "#e8a33d", marginTop: 4 } }, "⚠ keep-only: 启用后未勾选的件一律裁掉(含官方核心工具, 保存时提醒并要求确认); 名单即全部, 不再叠加 main_deny; 空清单[]在草稿里=显式裁掉全部; 但宿主保存时会丢弃空清单 ⇒ 清空后请至少勾一件再保存, 否则保存后回到「未配置」(负面叠加)。 段 / 上下文条目(`section:<段名>` / `context:<上下文名>`)写在清单里 = 该角色主会话的**显式保留**(负面名单 main_deny / 角色加裁里的同名条目不再作废它; preset_rules.deny 点名的仍裁; 宿主 v0.20.1), 效果在上方「🧩 上下文治理(本角色)」表按行显示; 本表只列工具, 段 / 上下文条目请在下方原始 JSON 里写。"),
 								mpaActive
 									? h("div", null,
 										h("div", { style: { display: "flex", gap: 8, alignItems: "center", margin: "6px 0", flexWrap: "wrap" } },
@@ -3004,7 +3073,7 @@ h("div", { style: { flex: 1, minWidth: 240 } },
 										h("button", { onClick: enableMpa, disabled: !mpaRole, title: "优先恢复上次选择; 否则以当前生效面(所有 deny 之后仍可见的件)为起点, 勾选要额外开放的件即可", style: { fontSize: 11, padding: "2px 10px", cursor: "pointer" } }, "启用正面清单(初始=当前生效面)"),
 										h("span", { style: { fontSize: 11, opacity: 0.65, marginLeft: 8 } }, mpaMem ? "检测到上次选择(" + mpaMem.length + " 件), 启用将恢复; 否则以当前生效面为起点。" : "未启用 ⇒ 走负面叠加制(main_deny + 角色 extra); 启用将以当前生效面为起点(不必逐个取消全量)。"))),
 							h("div", { style: { fontSize: 11, opacity: 0.75, fontWeight: 600, marginTop: 8 } }, "高级: 正面清单(main_preset_allow)与原始 JSON"),
-							h("p", { style: { fontSize: 11, opacity: 0.7 } }, "main_preset_allow[角色]=正面清单制(名单即全部, 不再叠加 main_deny); 留空则用负面叠加制。"),
+							h("p", { style: { fontSize: 11, opacity: 0.7 } }, "main_preset_allow[角色]=正面清单制(名单即全部, 不再叠加 main_deny 的工具名; 清单里的 section: / context: 前缀条目 = 段 / 上下文的显式保留); 留空则用负面叠加制。"),
 							h("textarea", { value: JSON.stringify(draft.main_preset_allow, null, 1), onChange: (e) => { try { setDraft((d) => ({ ...d, main_preset_allow: JSON.parse(e.target.value) })); } catch { /* 编辑中 */ } }, onBlur: (e) => { try { setDraft((d) => ({ ...d, main_preset_allow: JSON.parse(e.target.value) })); } catch { setMsg("main_preset_allow 不是合法 JSON"); } }, style: { width: "100%", minHeight: 80, fontFamily: "monospace", fontSize: 11, padding: 6, boxSizing: "border-box" } }),
 							h("textarea", { value: JSON.stringify(draft.main_preset_extra_deny, null, 1), onChange: (e) => { try { setDraft((d) => ({ ...d, main_preset_extra_deny: JSON.parse(e.target.value) })); } catch { /* 编辑中 */ } }, onBlur: (e) => { try { setDraft((d) => ({ ...d, main_preset_extra_deny: JSON.parse(e.target.value) })); } catch { setMsg("main_preset_extra_deny 不是合法 JSON"); } }, style: { width: "100%", minHeight: 80, fontFamily: "monospace", fontSize: 11, padding: 6, marginTop: 6, boxSizing: "border-box" } })))),
 

@@ -10,7 +10,9 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 
 | 版本 | npm | GitHub Release | 说明 |
 |---|---|---|---|
-| **0.20.0** (2026-12-08) | **未发布**（源仓 `main`；npm 与 GitHub Release 由用户手动；核对 `node scripts/release-reconcile.mjs 0.20.0`） | 未建 | **待裁决新工具按作用域裁决**: 新键 `preset_extra_allow` + 面板「⚖ 按作用域裁决」/ `scripts/config-revise.mjs rule` + lock 条目 `rulings` 凭据（配置承载, lock 留凭）+ `preview_gate` 增 `draftPath` / `plan --draft-out` + 宿主与脚本共用的集合组合层 `face-core.mjs`。★ host/client 改动需重启；版本标记 = 源仓 commit `04b36de`；详情见下方 v0.20.0 节 |
+| **0.20.2** (2026-12-13; 2026-12-14 收尾对账) | **待发**（用户手动发布; 核对命令 `node scripts/release-reconcile.mjs 0.20.2`） | 待建（tag `v0.20.2`） | **engines.dsh 上界放宽 `<0.3.0-0`→`<0.4.0-0`**: DSH 0.3.0-rc.1 升级兼容(与 moa-native 同款), 放宽后 rc.1 自然过 boot 闸无需版本豁免; 无功能改动。★ 需重启; 详情见升级卷宗 0.3.0-rc.1-20261213。**2026-12-14 收尾对账**（同版本号内补漏, 不另起版）: 90 支探针回归定性后修齐当日遗漏 —— 版本镜像刷齐(`client.js` CLIENT_VERSION / README 双语徽标与安装示例 0.20.1→0.20.2, 五支探针的版本镜像红全数转绿: smoke-readme-facts 5 条 / panel-ctx-role·save-runtime·panel-config-safety·panel-scoped-rule 各 V1/S1 + 连带的变异通道与阴性对照); 其中 save-runtime V1 / panel-config-safety S1 / panel-scoped-rule S1 三处把版本**写死在断言里**属「测试陈旧」(每升版必假红), 按 tool-text-override C13 的 v0.19.1 先例改派生式(status().version 或 CLIENT_VERSION == package.json), 变异通道同步泛化; README 双语与 `docs/compatibility.md` 的 engines 陈述回填 `<0.4.0-0` 并新增 0.20.2 兼容矩阵行(rc.1 生产运行时实测 + 消费面静态复核); `probe-engines-compat` A6/A8a 断言随放宽更新(A8a 改从 manifest 派生); `probe-tool-text-override` 补 rc.1 `personaPrefix/personaSuffix` fixture; `verify-track` 期望表补 `cordis_inspect`。**host 逻辑零改动**; client 仅版本常量(刷新页面即生效, 宿主无需重启)。**第二轮收尾(2026-12-14 下午, 整体修复与文档对齐)**: `docs/parameters.md` 的 `engines.dsh` 参数台账回填 `<0.4.0-0`(原值停在 `<0.3.0-0`, 改上界时漏更新); README 双语 Requirements 的 `tools.view()` 表述订正(0.2.3-alpha.3 起原生 `view()` 已移除, 由插件兼容 view 提供); `host-compat.mjs` 头注释与 `docs/compatibility.md`「形状双兼容」节补 rc.1 复核结论(仍为 ROOT_REGISTRY 形状, 读口全在位); `docs/compatibility.md` 0.20.2 矩阵行补出厂对账(出厂工具名 71→72 / 能力表零死名 / 出厂 cordis preset 对照 core3 零滞后 / prompt-slim 遮蔽零漂移 / 随包基线本机名为历史卫生项); canary 期望值刷新(`scripts/golden/p0-canary-expect.json`: seen 156→157 / pending 0→1, 待裁决件 `slot_resolve` 于 2026-12-09 首见, 属用户按作用域裁决的事项); `post-restart-verify.mjs` 回归段加环境性 SKIP 豁免(`probe-alpha3-compat` / `probe-env-registry` 在已装宿主缺被测形态时按设计 exit 2, 既不计绿也不计红、单独报出) |
+| **0.20.1** (2026-12-09) | **不发**（内容已被 0.20.2 覆盖，随 0.20.2 上线） | 未建（跳过，内容随 0.20.2 上线） | **正面清单点名的段 / 上下文 = 显式保留**: 修手开 `cua-deep` 主会话「工具在、指引段被作废」—— keep-only 主会话里正面清单显式写下的段 / 上下文不再被 `main_deny` / 角色加裁作废（`preset_rules[p].deny` 点名的仍裁），新台账 `context-rule-keep`。★ 通用规则、无 preset 特判；host/client 改动需重启；详情见下方 v0.20.1 节 |
+| **0.20.0** (2026-12-08) | **已发** | 已建（tag v0.20.0） | **待裁决新工具按作用域裁决**: 新键 `preset_extra_allow` + 面板「⚖ 按作用域裁决」/ `scripts/config-revise.mjs rule` + lock 条目 `rulings` 凭据（配置承载, lock 留凭）+ `preview_gate` 增 `draftPath` / `plan --draft-out` + 宿主与脚本共用的集合组合层 `face-core.mjs`。★ host/client 改动需重启；版本标记 = 源仓 commit `04b36de`；详情见下方 v0.20.0 节 |
 | 0.16.3 | **不发** | 保留 | 内容已被 0.16.4 完全覆盖 |
 | 0.16.4 | 已发 | 保留 | |
 | 0.16.5 | **不发** | 保留 | 内容已被 0.16.6 完全覆盖（纯文档对齐那版） |
@@ -41,6 +43,28 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 
 > ★ **0.17.0–0.19.2 不发到 npm 同属裁定**（2026-12-08 用户指令「先清理，然后发布」：只发 0.20.0，内容已被它覆盖）：上表逐行标「不发」，GitHub Release 跳过；各版的内容与版本标记保留在上表与下方对应版本节，不是漏发，不要顺手补发。
 
+## v0.20.1 (2026-12-09) —— 正面清单点名的段 / 上下文 = 显式保留
+
+> 定位: **keep-only（正面清单制）主会话里, 正面清单显式写下的段 / 上下文不再被负面名单作废** —— 修「手开的 cua-deep 主会话工具在、指引段没了」。用户裁决原话（2026-12-09）: 「手开的cua-deep应该是可以正常cua的，修复一下。但是相关的比如router，应该是可动态裁剪与组装的。」⇒ 通用规则, 不针对任何 preset 特判; 其余角色面保持由名单动态裁剪。★ host/client 改动需重启生效。
+> 版本标记: 本条所在的源仓 commit（`git log -S "v0.20.1" -- versions.md`）。
+
+### 做了什么
+- `gateMain` allow（keep-only）分支: 交给上下文规则的名单由「三源里的全部前缀条目 + 显式 deny 的工具名」改为 **`[（main_deny ∪ 角色加裁 里的前缀条目）− 正面清单里点名的] ∪ preset_rules[p].deny 的全部条目`**。正面清单取值链不变（`preset_rules.allow` > `main_preset_allow[p]` > 回落 `preset_allow[p]`）。
+- 保留判定按「种类:裸名」规范化键比较（`bareContextKey`，与 `applyContextRule` 的段 / 上下文匹配同口径）: 别名条目（冒号后多空格、名后带尾空格）与规范写法等价、同样算保留; `section:x` 与 `context:x` 是两个不同的键。
+- 台账: 新增 `context-rule-keep`（scope `main` / mode `allow` / `names[]` / `preset`, info, 每 agent 一条）; `context-rule-unsupported` 不再产生（旧台账里的历史条目保留）。`explain_gate.contextGate.rule.source` 的 keep-only 字面串随之改为 `main_deny+preset_extra_deny+preset_rules.deny(keep-only 模式: 段/上下文取负面名单点名的条目, 正面清单显式保留的除外)`。
+- 面板「主会话与访问」的段 / 上下文行公式、提示文案与变更影响判定同步; 文档同步（README 双语、context-adjudication-guide、audit-schema、历史设计文档加注）。
+
+### 为什么
+v0.17.0 把正面清单里的前缀条目当「不支持 ⇒ 忽略」, v0.18.7 又让负面名单里点名的段 / 上下文在 keep-only 下照裁（防「工具裁了、配套段没裁」的半裁）⇒ 想连工具带配套段一起保留的角色被 `main_deny` 的同名段作废: 手开的 `cua-deep` 主会话（清单里有 `cua_run_code` 与 `section:computer-use:dsh-cua`）工具可见可调、指引段却是作废声明。负面制没有 per-preset 豁免键, 纯配置无解。「名单即意图」对段 / 上下文同样成立: 清单里写下的就是要带的。
+
+### 影响面
+- 只有「正面清单里写了前缀条目」的 keep-only 主会话行为变化; 本机仅 `cua-deep`（回落读 `preset_allow`）命中。其余角色面逐件不变（`scripts/probe-keep-only-own-leak.mjs` 修复前后对比; 非 `cua-deep` 的 `cua_run_code` 仍不可见不可调, `--strict` 绿）。
+- 子代侧（`gateAgent`）不变: `preset_allow` 的前缀条目在那里本来就是豁免。负面制主会话不变。`preset_rules[p].deny` 仍无豁免。
+
+### 验证
+- `scripts/probe-context-gate.mjs`: 283 passed / 0 failed。新增 H2（台账 `context-rule-keep`）/ H2b（不再报 unsupported）/ H4、H5（优先级矩阵: 正面清单保留 > main_deny 与角色加裁; `preset_rules.deny` > 保留; 未点名的不扩面）/ H6（别名等价: 保留判定按规范化键比较）; 变异通道 M33、M43 锚点随实现更新, 新增 M53（保留失效 ⇒ H4 转红）、M54（显式 deny 不胜 ⇒ 转红）、M55（退回原样字符串比较 ⇒ H6 转红）。
+- `scripts/probe-keep-only-own-leak.mjs`: `cua-deep` 主会话 定义可见 / 可调用 / 段作废 = 是 / 是 / 否。
+
 ## v0.20.0 (2026-12-08) —— 待裁决新工具按作用域裁决 + 草稿落盘通道
 
 > 定位: **放行拆分 = 配置承载 + lock 留凭** —— 一件待裁决的新工具可以只放行 / 只禁用给「层级 × 范围」中的一格(主会话 / 子代 × 全局 / 某个 preset); 裁决写进配置名单键(配置仍是唯一事实源), lock 条目只追加一条 `rulings` 凭据。修订流程的仿真草稿改为落盘文件, 经 `draftPath` 交给 `preview_gate`。★ host/client 改动需重启生效。
@@ -64,13 +88,13 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 - 探针支数快照(2026-12-08 终校复跑, 各支独立隔离 `DSH_HOME`): `probe-script-targets` 95/0(判据 9 组 · 变异 9 条); `probe-scoped-rule` 52/52(判据 17 · 变异 33 · 阴性对照 2); `probe-face-parity` 38/38(判据 7 · 变异 28 · 阴性对照 3); `probe-panel-scoped-rule` 105/0; `probe-integration-scoped-rule` 65/0; `probe-peer-resolver` 65/0(`DTG_A4_HOST_PKG` 指向 0.2.3-alpha.4 宿主包; 不给则 62 过 + 1 跳过); `probe-env-registry` 13/13(`--dsh-root` 指向 0.2.3-alpha.4 宿主包; 对已安装的 0.2.3-alpha.3 宿主全部 SKIP、退出码 2); `probe-config-revise` 166/166(判据 59 · 变异 105 · 阴性对照 2); `probe-host-contracts` 22/0(已安装的 0.2.3-alpha.3 宿主)、22/0(`--dsh-root` 指向 0.2.3-alpha.4 研究闭包)。
 - 全量复跑的终校记录(两方各自的全量口径, 不同于上一行的逐支快照): **实现方**全量隔离复跑 —— 77 支 = 75 支退出 0 + 2 支 SKIP(`a18-mutation` / `alpha3-compat`); **独立审查方**复跑(最新磁盘)—— 83 支 = 68 支通过(3029 断言 / 0 失败)+ 5 支环境性失败(`alpha3-compat` 与 `env-registry` 在已安装的 0.2.3-alpha.3 宿主上按设计退 2; `engines-compat` / `v132-truth` 在副本里缺宿主件; `a18` 缺 release-out)+ 10 支跳过; smoke 全绿(`smoke-readme-facts` 164/0 等)。
 - 独立审查: 首轮有条件通过(无阻断), 增量复审通过; 报告见仓外审查卷宗。
-- **待终校**(本文不代填): 版本标记 commit; DSH 0.2.3-alpha.4 的运行时实测与探针矩阵(静态复核通过, 运行时实测与探针矩阵待沙箱补; 出厂工具名按仓内扫描器口径 70 → 71 —— 原有工具名逐件仍在、内置能力表与默认基线无需改, alpha.4 另有一件条件注册的 `change_host`, 宿主开启 `allowHostSwitch` 后由新工具闸门按待裁决处理)。
+- **待终校**(本文不代填): DSH 0.2.3-alpha.4 的运行时实测与探针矩阵(静态复核通过, 运行时实测与探针矩阵待沙箱补; 出厂工具名按仓内扫描器口径 70 → 71 —— 原有工具名逐件仍在、内置能力表与默认基线无需改, alpha.4 另有一件条件注册的 `change_host`, 宿主开启 `allowHostSwitch` 后由新工具闸门按待裁决处理)。
 
 ### 生效与部署
 - host/client 改动需重启生效(用户自行重启); 修订脚本独立于宿主运行, 不需重启。
 
 ### 发布
-- **未发布**(截至 2026-12-08): 版本标记 = 源仓 commit `04b36de`; npm 与 GitHub Release 由用户手动。
+- **已发**（用户手动 npm publish，2026-12-08 12:38 北京 = `2026-12-08T04:38:57Z`）。npm latest = 0.20.0（线上版本总数 17，包内 51 件），`dist.shasum` `e137fc49bbd48ecd73d1e09bc1187bf4c53c1f7c`；GitHub Release 已建（tag `v0.20.0` → 发布仓提交 `54329a1`，资产 `dsh-depth-tool-gate-0.20.0.tgz`，sha256 `12e3b98589abb75532028897596cc7ec078df2f22390f69ad3adacdbe553bd48`）。发布后三方对账 `node scripts/release-reconcile.mjs 0.20.0` ⇒ ALL PASS（21 pass / 0 fail）。包内本台账为打包时快照（npm 列当时标未发布），living 台账以源仓为准 —— 设计内时间差，不重打包不重传资产。
 
 ## v0.19.2 (2026-12-07) —— 配置治理: 保存加固 + 写前仿真 + 修订脚本 + 配置修订规范
 

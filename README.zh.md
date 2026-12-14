@@ -26,7 +26,7 @@ DSH 的子代理默认继承主会话的**全部工具**与**全部全局引导*
 >
 > **新装用户注意：首次启动后，插件默认同时治理主会话与子代理** —— 主会话治理默认开启（首启落盘的默认配置不带 `main_gate` 键）。不想治理主会话时，在插件面板把 **主会话治理总开关** 选 **关** 并保存。**老用户升级零变化**：插件不改写已存在的配置，已有配置里的 `main_gate: false` 原样保留；配置里没有 `main_gate` 键时沿用旧行为（主会话照旧受治理）。
 
-**当前版本 v0.20.0** · English see [README.md](README.md) · 中文文档 `docs/*.md`
+**当前版本 v0.20.2** · English see [README.md](README.md) · 中文文档 `docs/*.md`
 
 ---
 
@@ -296,7 +296,7 @@ npm i dsh-depth-tool-gate
 ```jsonc
 {
   "dependencies": {
-    "dsh-depth-tool-gate": "^0.20.0"
+    "dsh-depth-tool-gate": "^0.20.2"
   },
   "dsh": {
     "profile": {
@@ -347,8 +347,8 @@ npm i dsh-depth-tool-gate
 
 ### 前置条件
 
-- **DSH ≥ 0.2.2-rc.1**（依赖宿主四条内部语义：`tools.restrict()` / `tools.view()` 存在且对未知名 fail-loud、`view()` 收 scope key、own 层豁免 restrictions、限制取交集；另用 `createScope()`，只传 ctx 与 key 两个参数）
-- **版本闸（`engines.dsh`）**——manifest 声明 `"dsh": ">=0.2.2-rc.1 <0.3.0-0"`（0.16.15 之后首版随包）：DSH 在 0.2.x 线内升级（含 prerelease）闸放行；跨入 0.3.x 在安装/boot 时 fail-loud 拦截，须插件复核并发新版（或授予精确版本豁免）。闸语义、兼容矩阵与升级纪律见 [docs/compatibility.md](docs/compatibility.md)。
+- **DSH ≥ 0.2.2-rc.1**（依赖宿主四条内部语义：`tools.restrict()` / `tools.view()` 存在且对未知名 fail-loud——0.2.3-alpha.3 起宿主原生 `tools.view()` 已移除，由插件启动时装的等价兼容 view 提供、语义同款，见 [docs/compatibility.md](docs/compatibility.md)；`view()` 收 scope key、own 层豁免 restrictions、限制取交集；另用 `createScope()`，只传 ctx 与 key 两个参数）
+- **版本闸（`engines.dsh`）**——manifest 声明 `"dsh": ">=0.2.2-rc.1 <0.4.0-0"`（上界 v0.20.2 放宽；0.16.15 之后首版原为 `<0.3.0-0`）：DSH 在 0.3.x 线内升级（含 prerelease）闸放行（0.3.0-rc.1 已生产实测）；跨入 0.4.x 在安装/boot 时 fail-loud 拦截，须插件复核并发新版（或授予精确版本豁免）。闸语义、兼容矩阵与升级纪律见 [docs/compatibility.md](docs/compatibility.md)。
 - **Node ≥ 24.9.0**（与宿主一致）
 - 两个 peer 包由宿主提供（`@deepseek-ai/dsh-scope`、`@deepseek-ai/dsh-typert-protocol`）。它们声明为 optional peer；**自 v0.14.0 起插件改为运行时解析而非静态 import** —— 经 `profileContext.installAnchor` 向宿主要它自己那一份，保证插件侧与宿主侧是**同一实例**（两份实例会让 `dsh-scope` 拿到两个不同的 scope 标签，静默破坏 `tools.restrict()`）。**无需自行安装**。若确实拿不到宿主那份，插件不会假装自己在治理：日志记 `peer-missing`、面板标注降级并给出原因、台账留痕。
 
@@ -384,7 +384,7 @@ npm i dsh-depth-tool-gate
 
 要点：
 
-- 名单里以 `section:` / `context:` 开头的条目裁的不是工具，而是系统提示段 / 动态上下文（见上面 §11）；不带前缀但属于 agent 自有层的工具名（如 `cua_run_code`）照常写工具名即可。前缀条目在 keep-only 正面清单（`main_preset_allow` / `preset_rules.allow`）里**不支持**，会被忽略并记台账。
+- 名单里以 `section:` / `context:` 开头的条目裁的不是工具，而是系统提示段 / 动态上下文（见上面 §11）；不带前缀但属于 agent 自有层的工具名（如 `cua_run_code`）照常写工具名即可。前缀条目在 keep-only 正面清单（`main_preset_allow` / 回落的 `preset_allow` / `preset_rules.allow`）里是**显式保留**（v0.20.1 起；此前不支持、被忽略）：负面名单（`main_deny` / 角色加裁）里的同名条目不再作废它，记台账 `context-rule-keep`；`preset_rules[p].deny` 点名的仍裁。想连工具带配套段一起保留的角色（如手开的 `cua-deep`），把段 / 上下文与工具名一起写进正面清单。
 - `preset_supplement` 是为这类 preset 准备的：它们的会话经由**不挂该 preset 自身行**的通道派发（例如平铺的同伴会话）。对这些 preset，其 `preset_allow` 名单会被当作缺件补挂回来。不确定就别填。
 - `capabilities` 在**存在且非空**时**替换**内置标签表（空对象则回落内置表）。内置标签：
 

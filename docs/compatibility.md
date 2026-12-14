@@ -22,6 +22,7 @@
 | **0.16.15+dispatch_composed 双形状修复（2026-11-25，仓内 `0cd8453`，未发版）** | `>=0.2.2-rc.1 <0.3.0-0`（未变） | **0.2.3-alpha.2（生产运行时实测，pid 39756，2026-11-25）** | 闸：`evaluatePluginCompatibility` 对 0.2.2-rc.1 与 0.2.3-alpha.2 均 PASS、无需豁免（2026-11-25 实跑）；探针 19/0 复跑通过 |
 | **0.17.0 上下文控制面（2026-11-26，含 0.16.15+ 未发布修复）** | `>=0.2.2-rc.1 <0.3.0-0`（未变） | **0.2.3-alpha.2（沙箱 headless 实机矩阵 44/44，2026-11-26）** | 闸范围未变。★ 本版新增两项**宿主 API 形状依赖**（版本闸判不出，只有启动自检 + canary 能抓）：① `ToolsService.prototype.definitions` 须是原型上的自有可写方法（`schemas()` 与执行器说明段经它取定义）—— 不成立时启动自检走降级（DEGRADED + fatal 台账 + 面板降级条，段/上下文过滤不受影响）；② `system-prompt/assemble` 瀑布签名 `(assembly, context, next)` 与段的 `retire` 形态 —— 漂移时规则配了却不生效，用 `explain_gate` 的 `contextGate.last` 对账 |
 | **0.20.0 作用域裁决 + 草稿通道（2026-12-08）** | `>=0.2.2-rc.1 <0.3.0-0`（未变） | **0.2.3-alpha.4：静态复核通过，运行时实测与探针矩阵待沙箱补**（alpha.2 / alpha.3 的运行时实测记录见上两行） | 闸：范围含 alpha.4（prerelease 参与）⇒ **静态复核通过，运行时待沙箱**。依赖面 25 项静态复核：破坏 0 / 不适用 1 / 未判定 1（面板 React 供给），其余为未变或有变但兼容（出厂工具名：仓内扫描器口径 70 → 71，原有逐件仍在）；详见下文「0.2.3-alpha.4 影响面」节 |
+| **0.20.2 rc.1 上界放宽（2026-12-13；2026-12-14 收尾对账）** | `>=0.2.2-rc.1 <0.4.0-0`（上界放宽，与 moa-native 同款） | **0.3.0-rc.1（生产运行时实测：2026-12-13 08:14 换包起持续运行）** | 闸：rc.1 在范围内 ⇒ 自然过 boot 闸，**无需版本豁免**（compatibility.json 无 dtg 键）。运行时证据：boot 横幅（peer dsh-tools 0.3.0-rc.1 · nested 布局）、兼容 view（alpha3 形状）、5 个自注册工具、主会话与子代裁剪、面板 client 加载均正常，web-run.log 全部 dtg 行零 error。消费面静态复核（2026-12-14）：rc.1 删除面（`agentLoop.createAgent/resume/createFromData`、`configuredAgentIdentities`、投影缓存读门面、`childSessionMeta` 调用、`agent-preset/locked`）逐项 grep **零命中**；5 个监听事件与 `presetForSession` 在 rc.1 源码逐一定位在位；官方升级指南 alpha.4→rc.1 各节对照无未处置破坏面。探针回归（2026-12-14，90 支）：81 过 + 设计内 SKIP（alpha3-compat / env-registry），红项均为 0.20.2 收尾遗漏（README/client.js 版本镜像未刷、engines 探针断言未随放宽更新、tool-text-override 缺 rc.1 persona fixture、verify-track 期望表缺 cordis_inspect、三支探针把版本号写死在断言里的「测试陈旧」——均已改派生式）——**非宿主断裂**，同日修齐。出厂对账（2026-12-14 补）：出厂工具名 71→72、内置能力表引用零死名（未引用名走待裁决新工具闸门）；出厂 cordis preset 29 行对照 core3 零滞后（dtg 缺 `dsh-agent-instructions`/`dsh-plugin-market/tools` 两行为主会话专属件的有意裁剪）；prompt-slim 8 个遮蔽段名在 rc.1 组装输出中全部存在、零漂移；随包 baseline_deny 所含本机生态名（moa_* / skill_supply_* / research-tools auth 族等 30 件非核心名，其中图像七件为出厂可选 bundle 的有意防护）是 0.19.1 只清能力表未清基线的历史卫生项，对 npm 用户为无害死条目（缺名 warn 不炸），留后续版本清理 |
 
 **⚠ 0.16.15 已发布版在 alpha.2 上的真实状态（2026-11-25 实测，补此前矩阵空白）**：闸**放行**（engines 范围含 alpha.2），加载、裁剪、lock、`explain_gate` 均**正常**；**但 `dispatch_composed` 不可用** —— 派发点只传嵌套 `request`，alpha.2 的 `startActivation` 改读扁平 `spec.*`，在 `:3068` 读 `spec.parent.id` 即抛 `Cannot read properties of undefined (reading 'id')`。换包（11-24 03:37）后到修复前 composed 子代理出生数为 0（历史 `gateComposed 入口` 114 次全在换包前的 rc.1 时代）。⇒ **"闸放行" ≠ "功能完好"**：版本闸只判 engines 范围，判不出宿主 API 形状变更；此类变更只有影响矩阵 + canary 能抓。修复见 `versions.md`「v0.16.15+未发布修复」。
 
@@ -51,7 +52,7 @@
 否则面板显示的「不可见」与模型实际可调用的能力面会分叉。
 `dsh-mcp-client` README「已知限制」节是此边界的权威表述，升级后若该节措辞变化须重核 M13。
 
-## 宿主工具面形状双兼容（0.2.3-alpha.2 ⇄ 0.2.3-alpha.3，2026-11-30）
+## 宿主工具面形状双兼容（0.2.3-alpha.2 ⇄ 0.2.3-alpha.3+，2026-11-30；2026-12-14 复核 0.3.0-rc.1 仍为 alpha3 形状：definitions=0 / view=0 / getAll=10 / setRoot=4 / names=6 / visible=2 / registered=4，读口全在位，本节语义继续有效）
 
 DSH **0.2.3-alpha.3** 把「工具执行器」改成「根注册表」（官方迁移指南 `tool-registry-roots`），
 本插件有**三处**宿主 API 形状依赖被这次改动动到（版本闸判不出，只有启动自检 + canary 能抓）：
@@ -97,11 +98,11 @@ alpha.3 真件缺失时该组**报 SKIP（带原因）**，退出码 2 区别于
 ## 升级纪律（forcing function）
 
 - **升级后必查清单**见 `internal/docs/DEV-SOP.md`「dsh 升级后必查」：自 alpha.4 起含 `dsh-tool-environment` 是否被挂载（出厂不挂）与 `dsh-tools` 的 `selectRoot` / `selectBaseRoot` / `setEnvironments` 三方法存续。
-- DSH 升级 **0.2.x 线内**（含 prerelease）：闸放行；仍须跑升级复核 SOP —— preset 声明 diff（对照新出厂 `dsh-web-app` presets）+ prompt-slim 遮蔽 provenance 复核 + canary 探针。
-- DSH **跨入 0.3.x**（含 0.3.0-rc.1）：闸 fail-loud 拦安装/boot ⇒ 插件侧必须复核宿主契约（README Requirements 的四条宿主行为 + `createScope()` 签名）并发新版扩上界；应急用 exact 豁免（记录理由，用户明确同意）。
+- DSH 升级 **0.2.x / 0.3.x 线内**（含 prerelease）：闸放行；仍须跑升级复核 SOP —— preset 声明 diff（对照新出厂 `dsh-web-app` presets）+ prompt-slim 遮蔽 provenance 复核 + canary 探针。
+- DSH **跨入上界之外的 minor 线**（现为 0.4.x；0.3.x 已于 v0.20.2 放行并实测）：闸 fail-loud 拦安装/boot ⇒ 插件侧必须复核宿主契约（README Requirements 的四条宿主行为 + `createScope()` 签名）并发新版扩上界；应急用 exact 豁免（记录理由，用户明确同意）。
 - 改 range 必跑 `node scripts/probe-engines-compat.mjs`（同时覆盖 dtg 与 moa-native 两包 manifest）+ 沙箱负对照（必拒 range 的 scratch 插件应被 boot 禁用）。
 - **升级预检已同源**（2026-11-18）：治理仓 `upgrade-preflight.mjs` peer 闸改调目标版闭包的真实闸函数 `evaluatePluginCompatibility(manifest, 豁免, 目标版)`（engines.dsh 单独决策；闭包缺件回落现役宿主并比对 app-boot 版本记漂移；读 compatibility.json 豁免）。升级前跑治理仓的 `upgrade-preflight.mjs`（不在本包内）即预演闸判定。
 
 ## moa-native 对应
 
-moa-native `engines.dsh = ">=0.2.1-rc.3 <0.3.0-0"`：下限收 0.2.1-rc.3（双轨路由 rewrite 轨实测起点），上界同封 0.3.x。运行时跨版本适配靠**能力检测双轨**（`agentHasSelect()`，绝不认版本号）+ `route_track` 逃生舱，六版宿主实测；矩阵与恢复对照见 `moa-native/docs/INTERFACES.md`「DSH 版本兼容矩阵与版本闸」节。
+moa-native `engines.dsh = ">=0.2.1-rc.3 <0.4.0-0"`：下限收 0.2.1-rc.3（双轨路由 rewrite 轨实测起点），上界与 dtg 同款放宽（`<0.4.0-0`，封 0.4.x）。运行时跨版本适配靠**能力检测双轨**（`agentHasSelect()`，绝不认版本号）+ `route_track` 逃生舱，六版宿主实测；矩阵与恢复对照见 `moa-native/docs/INTERFACES.md`「DSH 版本兼容矩阵与版本闸」节。
