@@ -254,7 +254,7 @@ function createScope(ctx, key, options) {
 const USAGE_TOTAL = new Map();
 const USAGE_BY_PRESET = new Map();
 	const USAGE_BY_SESSION = new Map(); /* [v0.11] sessionId → {id,preset,total,first,last,tools:Map}; cap 500 淘汰最旧 */
-const SCOPES = new Map();       /* agentId → createScope 句柄(restriction 随 scope fiber 存活, agent/disposed 回收) */
+let SCOPES = null;              /* agentId → createScope 句柄(restriction 随 scope fiber 存活, agent/disposed 回收); [2026-12-16 P2-3] 指向 RELOAD_REG.scopes 共享表(跨模块重载存活) */
 
 export const name = "dsh-depth-tool-gate";
 /* inject 必须声明 "tools": ctx.tools.register 的属性访问路径强制要求注入该服务
@@ -394,7 +394,7 @@ const FORCED_NAMES = new Set(["subagent", "subagent_fork"]);
  *   defs: 派发时快照的主会话定义(补挂源), 使子代理面与主会话实时面解耦 ——
  *   否则主会话面一变(改 main_deny / pending 进件 / 新工具出现), 补挂就补不上,
  *   子代理面跟着漂移(实测同标签 literature-lead 的面在 23 与 25 之间跳)。 */
-const PENDING_CAPS = new Map();  /* childId → {allow:Set<string>, label, expires, defs?:Map, used:number} */
+let PENDING_CAPS = null;         /* childId → {allow:Set<string>, label, expires, defs?:Map, used:number}; [2026-12-16 P2-5] → RELOAD_REG.caps 共享表 */
 const CAP_TTL_MS = 60_000;
 
 /* [v0.4.2] 能力标签表缺省(config.capabilities 存在则整体覆盖): 标签→allow 名单。
@@ -625,6 +625,13 @@ const CTX_STATE = {
  * agent/disposed 时两类登记一并删除(freeContextState)。 */
 const RELOAD_REG_KEY = Symbol.for("dsh-depth-tool-gate.reloadRegistry");
 const RELOAD_REG = (globalThis[RELOAD_REG_KEY] ||= { recipes: new Map(), registered: new Map() });
+/* [2026-12-16 二轮修 P2-3/P2-5] SCOPES / PENDING_CAPS 也挂进同一张跨模块登记表(重载=新模块实例, 模块级 Map 会清零):
+ *   SCOPES 共享 ⇒ 新实例的 agent/disposed、agent-preset/selected 仍能拿到旧 scope 句柄并正确 dispose;
+ *   PENDING_CAPS 共享 ⇒ 重载后 60 秒内续派/重建仍命中同一份 composed allow 名单, 不落回常规 deny 面。 */
+RELOAD_REG.scopes ||= new Map();
+RELOAD_REG.caps ||= new Map();
+SCOPES = RELOAD_REG.scopes;
+PENDING_CAPS = RELOAD_REG.caps;
 /** 登记表条目上限(设计值, 见 docs/parameters.md): 防 agent/disposed 事件丢失时无界积累, 超限删最旧。 */
 const RELOAD_REG_CAP = 512;
 /** 重算规则带的来源后缀(台账 / explain_gate 的 source 里可见); 记登记时先剥掉, 多次重载不累积。 */
@@ -738,7 +745,7 @@ function deriveContextRule(denyNames, opts = {}) {
 		if (known.has(t)) continue;               /* 全局/preset 层件: 归 restrict 管, 不在此 */
 		if (ownNow.has(t)) ownTools.add(t); else deferred.add(t);
 	}
-	return { sections, contexts, ownTools, deferred, protectedHit, invalid: split.invalid, suspicious: split.suspicious, unobserved: [], promoted: new Set(), source: String(opts.source || ""), fallback: opts.fallback === true, ts: new Date().toISOString() };
+	return { sections, contexts, ownTools, deferred, protectedHit, invalid: split.invalid, suspicious: split.suspicious, unobserved: [], promoted: new Set(), source: String(opts.source || ""), fallback: opts.fallback === true, ownAllow: opts.ownAllow instanceof Set ? opts.ownAllow : null, ts: new Date().toISOString() };
 }
 const contextRuleSummary = (r) => ({ sections: r.sections.size, contexts: r.contexts.size, ownTools: r.ownTools.size, deferred: r.deferred.size });
 const emptyContextRule = (source = "") => deriveContextRule([], { source });
@@ -789,7 +796,7 @@ function applyContextRule(agent, denyNames, source, opts = {}) {
 	 *   外层 catch 会把整段工具负面名单一起跳过 —— 相对 0.16.15 是安全回退)。
 	 * 任何异常 ⇒ **保守回退**(不是空规则: 见下方 catch): 工具裁剪照常进行 + fatal 台账。 */
 	/* ★ [v0.19.1 修] 重算登记: 只记**原始入参**(不含派生结果) —— 重挂载时按它原样重算(见 regateLiveAgents / lazyRegate) */
-	if (agent?.id) { try { reloadRegSet(RELOAD_REG.recipes, agent.id, { denyNames: [...denyNames], source: stripRegateSuffix(source), known: opts.known instanceof Set ? [...opts.known] : null, promoted: new Set() }); } catch { /* 登记失败不影响派生 */ } }
+	if (agent?.id) { try { reloadRegSet(RELOAD_REG.recipes, agent.id, { denyNames: [...denyNames], source: stripRegateSuffix(source), known: opts.known instanceof Set ? [...opts.known] : null, promoted: new Set(), ownAllow: opts.ownAllow instanceof Set ? [...opts.ownAllow] : null }); } catch { /* 登记失败不影响派生 */ } }
 	LAZY_STATE.failed.delete(agent?.id);   /* 新一次派生(闸门 / 重裁 / 重挂载重算)都重新给懒重算机会 */
 	try { return applyContextRuleInner(agent, denyNames, source, opts); }
 	catch (e) {
@@ -810,7 +817,7 @@ function applyContextRuleInner(agent, denyNames, source, opts = {}) {
 	const depth = agent?.session?.header?.delegationDepth ?? 0;
 	const preset = agent?.session?.header?.agentPreset || "";
 	const ownNow = opts.ownNow instanceof Set ? opts.ownNow : ownLayerNamesOf(agent);
-	const rule = deriveContextRule(denyNames, { known: opts.known, ownNow, registered: CTX_STATE.registered.get(agent?.id), source });
+	const rule = deriveContextRule(denyNames, { known: opts.known, ownNow, registered: CTX_STATE.registered.get(agent?.id), source, ownAllow: opts.ownAllow });
 	CTX_STATE.rules.set(agent.id, rule);   /* 覆盖语义(先清后写): 切 preset 重裁时以新名单为准, 不残留旧段名 */
 	const base = { ts: new Date().toISOString(), agentId: agent.id, depth, preset, source };
 	if (rule.invalid.length) {
@@ -1007,7 +1014,7 @@ function regateOne(agent, recipe) {
 	 * 是一次性动作, 不回滚 —— 与文案覆盖的「应急停手」同姿态)。返回 null(调用方按「无规则」处理)。 */
 	const cfgR = readConfig();
 	if (cfgR && cfgR.enabled === false) { try { CTX_STATE.rules.delete(agent?.id); } catch { /* noop */ } return null; }
-	const rule = applyContextRule(agent, recipe.denyNames, `${recipe.source}${REGATE_SUFFIX}`, { known: Array.isArray(recipe.known) ? new Set(recipe.known) : undefined });
+	const rule = applyContextRule(agent, recipe.denyNames, `${recipe.source}${REGATE_SUFFIX}`, { known: Array.isArray(recipe.known) ? new Set(recipe.known) : undefined, ...(Array.isArray(recipe.ownAllow) ? { ownAllow: new Set(recipe.ownAllow) } : {}) });
 	if (!rule || !(recipe.promoted instanceof Set)) return rule;
 	const cur = RELOAD_REG.recipes.get(agent.id);
 	for (const n of recipe.promoted) {
@@ -1083,7 +1090,7 @@ function filterOwnToolDefs(defs, scope, state) {
 	/* ★ [v0.19.1 修] 规则缺位(典型=插件热重载后的存量 agent)且有重算登记 ⇒ 懒重算兜底(见 lazyRegate); 无登记 ⇒ 维持"无规则不过滤" */
 	const rule = (scope?.id ? state.rules.get(scope.id) : null) || lazyRegate(scope, state);
 	if (!rule || !Array.isArray(defs) || defs.length === 0) return defs;
-	if (rule.ownTools.size === 0 && rule.deferred.size === 0) return defs;
+	if (rule.ownTools.size === 0 && rule.deferred.size === 0 && !(rule.ownAllow instanceof Set)) return defs;
 	/* 纵深防御(复核指出): 派生端已把这三类排除, 下流再挡一次 —— 即便规则对象被别处构造, 也不隐藏它们 */
 	const reg = state.registered.get(scope.id);
 	const exempt = (n) => FORCED_NAMES.has(n) || MCP_NAME_RE.test(n) || !!(reg && reg.has(n));
@@ -1092,6 +1099,7 @@ function filterOwnToolDefs(defs, scope, state) {
 	for (const d of defs) {
 		const n = d?.name;
 		if (typeof n !== "string" || exempt(n)) continue;
+		if (rule.ownAllow instanceof Set && !rule.ownAllow.has(n)) { hide.add(n); continue; }   /* [2026-12-16 二轮修 P1-1] composed keep-only own 层白名单: 名单外=定义隐藏 */
 		if (rule.ownTools.has(n)) hide.add(n);
 		else if (rule.deferred.has(n)) needVerify = true;
 	}
@@ -2207,6 +2215,28 @@ function atomicWrite(file, data) {
 	const tmp = file + ".tmp-" + Date.now();
 	writeFileSync(tmp, data, "utf8");
 	renameSync(tmp, file);
+}
+/* [2026-12-16 二轮修 P2-6] 配置写专用互斥锁: 覆盖 readConfigState→atomicWrite 的读改写链(防 lost update)。
+ * 锁文件=同目录 *.lock, open("wx") 独占创建; >60s 视崩溃残留可回收; 5s 超时抛错(调用方按普通 error 兜)。
+ * Node 单线程内本无并发窗口, 防的是跨进程(另一个 dsh 实例/脚本)在两读之间插写。 */
+const CONFIG_WRITE_LOCK_PATH = () => CFG_PATH() + ".lock";
+let __configWriteLockDepth = 0;
+function withConfigWriteLock(fn) {
+	if (__configWriteLockDepth > 0) return fn();   /* 同栈重入(rule→scopedRule): 外层已持锁 */
+	mkdirSync(profileDir(), { recursive: true });
+	const lp = CONFIG_WRITE_LOCK_PATH(), t0 = Date.now();
+	let fd = null;
+	for (;;) {
+		try { fd = openSync(lp, "wx"); break; }
+		catch (e) {
+			if (!e || e.code !== "EEXIST") throw e;
+			try { if (Date.now() - statSync(lp).mtimeMs > 60000) unlinkSync(lp); } catch { /* 已被抢删 */ }
+			if (Date.now() - t0 > 5000) throw new Error("配置写锁忙(超时 5s): " + lp);
+			try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); } catch { /* 非共享内存环境 */ }
+		}
+	}
+	try { __configWriteLockDepth++; return fn(); }
+	finally { __configWriteLockDepth--; try { closeSync(fd); } catch { /* noop */ } try { unlinkSync(lp); } catch { /* noop */ } }
 }
 function writeLock(lock, lockPath = null) {
 	try {
@@ -3403,6 +3433,7 @@ function gateOffSelfProtectNote(cfg) {
  * @param {string} preset
  * @param {{expectHash?: string}|null} opts 缺省 / 不带 expectHash = 不做 CAS(旧面板兼容)
  */
+function splitUnsplitOpLocked(kind, preset, opts) { return withConfigWriteLock(() => splitUnsplitOp(kind, preset, opts)); }
 function splitUnsplitOp(kind, preset, opts) {
 	const who = kind === "unsplit" ? "unsplit" : "split";
 	try {
@@ -3606,6 +3637,7 @@ function currentPreset(agent) {
 	return agent?.session?.header?.agentPreset || "";
 }
 function gateMain(agent, presetOverride) {
+	let gateScopedRef = null; /* [2026-12-16 二轮修 P2-4] 失败回滚: 未登记 SCOPES 的新建 scope 必须 dispose */
 	try {
 		const cfg = readConfig();
 		if (cfg && cfg.enabled === false) return { skipped: "disabled(配置开关)" };
@@ -3680,6 +3712,7 @@ function gateMain(agent, presetOverride) {
 			return { skipped: "no-agent-ctx" };
 		}
 		const scoped = createScope(parentCtx, agent);
+		gateScopedRef = scoped;
 		const sctx = scoped.ctx;
 		const tools = sctx.get("tools");
 		if (!tools || typeof tools.restrict !== "function" || typeof tools.view !== "function") {
@@ -3841,10 +3874,39 @@ function gateMain(agent, presetOverride) {
 		return rec;
 	} catch (e) {
 		/* fail-open: 主会话裁剪失败绝不阻断启动; [v0.8.4 P1] 补台账让失败可对账 */
+		if (gateScopedRef && SCOPES.get(agent?.id) !== gateScopedRef) { try { gateScopedRef.dispose?.(); } catch { /* noop */ } }
 		warn(`主会话裁剪异常(${agent?.id}): ${String((e && e.message) || e)}`);
 		try { audit({ ts: new Date().toISOString(), agentId: agent?.id, depth: 0, ev: "gate-error", scope: "main", err: String((e && e.message) || e).slice(0, 200) }); } catch { /* noop */ }
 		return { error: String((e && e.message) || e) };
 	}
+}
+
+/* [2026-12-16 二轮修 P2-2] 沿 parentSession/agent lineage 找祖先主会话(depth0); 找不到返回 null。
+ * 取代旧的「在 agents.list() 里挑 visible 最大的 depth0」——后者跨会话取定义会污染补挂源。 */
+function agentById(agents, id) {
+	if (!id) return null;
+	try { if (typeof agents?.get === "function") { const a = agents.get(id); if (a) return a; } } catch { /* noop */ }
+	try {
+		const list = typeof agents?.list === "function" ? agents.list() : null;
+		if (Array.isArray(list)) for (const a of list) {
+			const sid = a?.session?.id ?? a?.session?.header?.id ?? a?.session?.header?.sessionId ?? a?.id;
+			if (String(sid) === String(id) || String(a?.id) === String(id)) return a;
+		}
+	} catch { /* noop */ }
+	return null;
+}
+function lineageMainAgent(start, agents) {
+	let cur = start;
+	const seen = new Set();
+	for (let i = 0; i < 16 && cur; i++) {
+		const h = cur?.session?.header;
+		if ((h?.delegationDepth ?? 1) === 0) return cur;
+		const pid = h?.parentSession;
+		if (!pid || seen.has(String(pid))) break;
+		seen.add(String(pid));
+		cur = agentById(agents, pid);
+	}
+	return null;
 }
 
 /* [v0.13.2] 派发时快照主会话的工具定义(补挂源)。
@@ -3854,8 +3916,8 @@ function gateMain(agent, presetOverride) {
  *   的面在 23 与 25 之间跳)。快照后, 已派出的子代理(含续派/冷恢复)都用这份
  *   快照补挂 → 面稳定不变, 与主会话此后怎么变无关。
  *
- * 取法与 gateMain/gateComposed 一致: 借父 agent 的 ctx 建一个临时 scope 拿
- * tools 句柄, 再在 agents.list() 里挑 depth0 中 visible 最大者(真实主会话)。
+ * 取法: 借父 agent 的 ctx 建一个临时 scope 拿 tools 句柄, 再沿 parentSession lineage
+ * 找祖先主会话(找不到用父自身视图; 不在全局 agents.list() 里跨会话挑 visible 最大)。
  * 失败不阻断派发 —— gateComposed 会回落到实时面。
  *
  * @param {object} parent 派发的父 agent
@@ -3880,19 +3942,11 @@ function captureMainToolDefs(parent, allowLists) {
 			};
 			const tools = sGet("tools");
 			if (!tools || typeof tools.view !== "function") return null;
-			/* 真实主会话 = depth0 里 visible 最大者(重启恢复期常有多个 depth0) */
-			let mainAgent = null, bestSize = -1;
+			/* [2026-12-16 二轮修 P2-2] 只沿 parentSession lineage 找祖先主会话; 不再在全局 agents.list() 里
+			 * 按 visible 最大跨会话挑选(会把别的会话的自有层定义带过来)。找不到 ⇒ 用父自己的面兜底。 */
 			const agents = sGet("agents");
-			if (agents?.list) {
-				for (const a of agents.list()) {
-					if ((a?.session?.header?.delegationDepth ?? 1) !== 0) continue;
-					let size = -1;
-					try { size = tools.view(a).visible.size; } catch { continue; }
-					if (size > bestSize) { mainAgent = a; bestSize = size; }
-				}
-			}
-			/* 拿不到主会话则用父自己的面兜底(父也是 depth0 通常) */
-			const viewSrc = mainAgent ? tools.view(mainAgent) : tools.view(parent);
+			const lineageMain = lineageMainAgent(parent, agents);
+			const viewSrc = lineageMain ? tools.view(lineageMain) : tools.view(parent);
 			const defs = new Map();
 			for (const n of names) {
 				try {
@@ -3947,21 +4001,13 @@ function gateComposed(agent, cap, depth) {
 			warn(`composed tools 句柄缺失 —— 退常规裁剪 ${agent.id}`);
 			return { skipped: "no-tools-service" };
 		}
-		/* 主会话 agent 对象(depth0): 补挂定义来源
-		 * [v0.8.1] 取 visible 最大者(同 gateAgent supplement 修复): 重启恢复期
-		 * 多个 depth0 并存时"第一个"可能是无 preset 行集的瞬态会话。 */
+		/* [2026-12-16 二轮修 P2-2] 补挂定义来源: 只沿 parentSession lineage 找祖先主会话
+		 * (不再全局 visible 最大挑选); 找不到用 cap.parent(派发父)自身视图兜底。 */
 		let mainAgent = null;
 		try {
 			const agents = sctx.get("agents") || ROOT_CTX?.get?.("agents");
-			if (agents?.list) {
-				let bestSize = -1;
-				for (const a of agents.list()) {
-					if ((a?.session?.header?.delegationDepth ?? 1) !== 0) continue;
-					let size = -1;
-					try { size = tools.view(a).visible.size; } catch { continue; }
-					if (size > bestSize) { mainAgent = a; bestSize = size; }
-				}
-			}
+			mainAgent = lineageMainAgent(agent, agents);
+			if (!mainAgent && cap?.parent) mainAgent = cap.parent;
 		} catch (e) { warn(`agents 枚举失败(补挂降级为纯裁剪): ${String((e && e.message) || e)}`); }
 		const known = tools.view(agent).restrictableNames;
 		/* [v0.13.4 P0-B] baseline 兜底差集(防御纵深第二层): 入口闸已拒绝 baseline
@@ -4017,8 +4063,8 @@ function gateComposed(agent, cap, depth) {
 		 * 否则被入口闸明确拦下的底线件可经 load_tools 绕过。dtg 补挂的 own 层工具均在面内 ⇒ 放行。 */
 		/* [v0.17.0] 上下文/自有层规则: composed 子代的负面通道 = baseline ∖ dispatch_composed(与入口闸/兜底同口径);
 		 * 补挂件已登记 registered ⇒ 豁免。放在补挂之后: 规则派生要看到完整的自有层名集。 */
-		const ctxRule = applyContextRule(agent, [...BASE], "baseline_deny(composed 子代; dispatch_composed 豁免)", { known, ownNow: ownLayerNamesOf(agent) });
-		const guardRec = attachOndemandGuard(tools, { mode: "allow", names: composedGuardNames(cap.allow, BASE), ownTools: ctxRule.ownTools, deferred: ctxRule.deferred }, agent.id);
+		const composedAllow = composedGuardNames(cap.allow, BASE); const ctxRule = applyContextRule(agent, [...BASE], "baseline_deny(composed 子代; dispatch_composed 豁免)", { known, ownNow: ownLayerNamesOf(agent), ownAllow: composedAllow }); /* [2026-12-16 二轮修 P1-1] composed keep-only 的 own 层白名单(guard 与定义过滤同集) */
+		const guardRec = attachOndemandGuard(tools, { mode: "allow", names: composedAllow, ownAllow: composedAllow, ownTools: ctxRule.ownTools, deferred: ctxRule.deferred }, agent.id);
 		SCOPES.set(agent.id, scoped);
 		const rec = {
 			ts: new Date().toISOString(), agentId: agent.id, depth,
@@ -4035,16 +4081,31 @@ function gateComposed(agent, cap, depth) {
 		return rec;
 	} catch (e) {
 		PENDING_CAPS.delete(agent?.id);
-		/* [v0.17.0 复核修] 本次建的作用域必须拆掉(连带已挂的 guard 与补挂件): 调用方落回常规裁剪后会再建一个作用域,
-		 * 不拆则同一 agent 留着一个永不卸载的旧 guard(持 composed 口径的规则), 与新 guard 叠成双 guard、
-		 * 下发侧与执行侧规则分叉(多模型复核实测指出)。 */
-		if (scopedBuilt) {
+		/* [2026-12-16 二轮修 P1-2] composed 失败不得回退常规 deny 面(比 keep-only 宽): 退最小面——
+		 * 在本次作用域上把可裁集全裁(restrict allow:[]) + ownAllow 空集规则(自有层定义隐藏) + 空白名单 guard(调用拒)。
+		 * 最小面兜底失败才退回旧 {error}(调用方会落常规 deny)。 */
+		let minimal = false;
+		try {
+			const fbTools = scopedBuilt && scopedBuilt.ctx ? scopedBuilt.ctx.get("tools") : null;
+			if (fbTools && typeof fbTools.restrict === "function" && typeof fbTools.view === "function") {
+				let fbKnown = null; try { fbKnown = fbTools.view(agent)?.restrictableNames || null; } catch { /* noop */ }
+				try { fbTools.restrict({ allow: [] }); minimal = true; } catch { try { fbTools.restrict({ deny: fbKnown ? [...fbKnown] : [] }); minimal = true; } catch { /* noop */ } }
+				if (minimal) {
+					try { applyContextRule(agent, [...BASE], "composed-fallback 最小面(全裁)", { known: fbKnown, ownNow: ownLayerNamesOf(agent), ownAllow: new Set() }); } catch { /* noop */ }
+					try { attachOndemandGuard(fbTools, { mode: "allow", names: new Set(), ownAllow: new Set(), ownTools: new Set(), deferred: new Set() }, agent?.id); } catch { /* noop */ }
+					try { SCOPES.set(agent?.id, scopedBuilt); } catch { /* noop */ }
+				}
+			}
+		} catch { /* noop */ }
+		if (!minimal && scopedBuilt) {
+			/* 最小面兜底做不了(无 tools 句柄等): 仍按旧法拆干净作用域, 不留下双 guard */
 			try { if (SCOPES.get(agent?.id) === scopedBuilt) SCOPES.delete(agent?.id); } catch { /* noop */ }
 			try { scopedBuilt.dispose?.(); } catch { /* noop */ }
 		}
-		/* 留痕: 子代的面由标签 keep-only 面变为常规 deny 面(既有兜底语义), 此前没有任何台账事件(第四轮复审查出) */
-		try { audit({ ts: new Date().toISOString(), agentId: agent?.id, depth, ev: "composed-fallback", severity: "warn", err: String((e && e.message) || e).slice(0, 200) }); } catch { /* noop */ }
-		warn(`composed 裁剪异常(${agent?.id}, 退常规): ${String((e && e.message) || e)}`);
+		/* 留痕: composed 失败退最小面(不再回退常规 deny 面) */
+		try { audit({ ts: new Date().toISOString(), agentId: agent?.id, depth, ev: "composed-fallback", severity: "warn", fallback: minimal ? "minimal" : "none", err: String((e && e.message) || e).slice(0, 200) }); } catch { /* noop */ }
+		warn(`composed 裁剪异常(${agent?.id}, ${minimal ? "退最小面" : "退常规"}): ${String((e && e.message) || e)}`);
+		if (minimal) return { composedFallback: "minimal" };
 		return { error: String((e && e.message) || e) };
 	}
 }
@@ -4195,7 +4256,21 @@ function ondemandGuardDecision(name, policy, exec) {
 	/* [v0.17.0] 自有层工具(非 MCP)优先判: 名单点名的 own 层件不可调(可见性另由 definitions 包装处理) */
 	const ownDenial = ownToolGuardDecision(name, policy, exec);
 	if (ownDenial !== undefined) return ownDenial;
-	if (!MCP_NAME_RE.test(String(name || ""))) return undefined;      /* 非 MCP: 不归本通道管 */
+	if (!MCP_NAME_RE.test(String(name || ""))) {
+		/* [2026-12-15] deny 模式补足晚注册自有层通道: MCP resource 等共享工具可在 gate 后才注册进 caller 自有层,
+		 * 出生时的 restrict 不裁自有层; 只要名字在最终 deny 集且本次调用已解析到定义, 就仍须拒调。
+		 * allow 模式不变(非 MCP 仍只由 restrict 与显式 own-layer deny 治理)。 */
+		if (policy?.mode === "deny" && policy.names instanceof Set && policy.names.has(name) && exec?.definition !== undefined) {
+			return `dtg guard: ${name} 在本会话负面名单内, 不可调用`;
+		}
+		/* [2026-12-16 二轮修 P1-1] composed keep-only: 非 MCP 自有层晚注册件也按 allow 白名单默认拒(白名单外=拒)。
+		 * 豁免与 ownToolGuardDecision 同口径: FORCED_NAMES / dtg 补挂登记(registered); 名单内放行。 */
+		if (policy?.mode === "allow" && policy.ownAllow instanceof Set) {
+			const regA = exec?.agent?.id ? CTX_STATE.registered.get(exec.agent.id) : null;
+			if (!FORCED_NAMES.has(name) && !(regA && regA.has(name)) && !policy.ownAllow.has(name)) return `dtg guard: ${name} 不在本会话生效面内(keep-only), 按需加载后仍不可调用`;
+		}
+		return undefined;
+	}
 	if (!policy || !(policy.names instanceof Set)) return undefined;  /* 无策略: fail-open(与 restrict 缺省不裁一致) */
 	const hit = policy.names.has(name);
 	if (policy.mode === "deny") return hit ? `dtg guard: ${name} 在本会话负面清单内, 按需加载后仍不可调用` : undefined;
@@ -4258,7 +4333,7 @@ function explainOndemandGuard(agent, cfg, lock, view) {
 		} else if (PENDING_CAPS.has(agent?.id)) {
 			/* ← 对应 gateComposed: allow = 原始 cap.allow ∖ baseline 兜底差集(保留未注册的面内件, 但底线件绝不放行) */
 			const cap = PENDING_CAPS.get(agent.id);
-			policy = { mode: "allow", names: composedGuardNames(cap?.allow || [], cfg?.baseline_deny) };
+			const composedAllow = composedGuardNames(cap?.allow || [], cfg?.baseline_deny); policy = { mode: "allow", names: composedAllow, ownAllow: composedAllow }; /* [2026-12-16 二轮修 P1-1] 与 gateComposed 同源: 非 MCP 自有层白名单同集 */
 		} else if (preset && Array.isArray(cfg?.preset_deny) && cfg.preset_deny.includes(preset)) {
 			/* ← 对应 preset_deny 早退分支: allow = 最小回报面 */
 			policy = { mode: "allow", names: new Set(["note_search", "send_message"]) };
@@ -4311,8 +4386,9 @@ function explainOndemandGuard(agent, cfg, lock, view) {
 			out.ownTools.push({ name: n, bucket, state: wrapState });
 				continue;
 			}
-			out.ownTools.push({ name: n, state: regNames?.has(n) ? "visible(dtg补挂)" : "visible" });
 			const reason = ondemandGuardDecision(n, policy);
+			const compHidden = reason !== undefined && policy.ownAllow instanceof Set && !policy.ownAllow.has(n);   /* [2026-12-16 二轮修 P1-1] composed own 白名单外=定义已隐藏 */
+			out.ownTools.push({ name: n, state: compHidden ? "hidden" : (regNames?.has(n) ? "visible(dtg补挂)" : "visible") });
 			if (reason !== undefined) out.blocked.push({ name: n, reason });
 			else if (MCP_NAME_RE.test(String(n))) out.allowed.push(n);
 		}
@@ -4503,22 +4579,13 @@ function gateAgent(agent) {
 		const supRec = { count: 0, names: [] };
 		if (Array.isArray(cfg?.preset_supplement) && cfg.preset_supplement.includes(header?.agentPreset || "")
 			&& Array.isArray(cfg?.preset_allow?.[header.agentPreset]) && typeof tools.register === "function") {
-			/* [v0.8.1] depth0 检索取 visible 最大者: 重启恢复期 agents.list() 常有多个
-			 * depth0(瞬态/裸会话), 取"第一个"会命中无 preset 行集的会话 → 派单系 def
-			 * 取不到(08:16:13Z 实测补挂 2/13); 真实主会话=唯一挂满行集(visible 最大)。 */
+			/* [2026-12-16 二轮修 P2-2] 只沿 lineage 找祖先主会话 → 找不到用 parent 自身视图 */
 			let mainView = null;
 			try {
 				const agents = sctx.get("agents") || ROOT_CTX?.get?.("agents");
-				if (agents?.list) {
-					let best = null, bestSize = -1;
-					for (const a of agents.list()) {
-						if ((a?.session?.header?.delegationDepth ?? 1) !== 0) continue;
-						let size = -1;
-						try { size = tools.view(a).visible.size; } catch { continue; }
-						if (size > bestSize) { best = a; bestSize = size; }
-					}
-					if (best) { try { mainView = tools.view(best); } catch { /* keep null */ } }
-				}
+				const lineageMain = lineageMainAgent(agent, agents);
+				const parentAgent = lineageMain || agentById(agents, agent?.session?.header?.parentSession) || agent;
+				if (parentAgent) { try { mainView = tools.view(parentAgent); } catch { /* keep null */ } }
 			} catch (e) { warn(`supplement agents 枚举失败: ${String((e && e.message) || e)}`); }
 			if (mainView) {
 				for (const name of cfg.preset_allow[header.agentPreset]) {
@@ -4621,7 +4688,7 @@ const SAVE_REASON = Object.freeze({
 /** rule 可写的目标键(「裁决」只动这一个键; 其余键原样保留)。 */
 const RULE_TARGETS = Object.freeze({ baseline_deny: "子代负面名单(所有 depth>0)", main_deny: "主会话显式裁剪名单(depth0)" });
 /** 配置文件顶层 _note 的缺省值(文件缺失 / 盘上无 _note 且草稿未给时使用; 盘上已有则**保留现值**)。 */
-const CONFIG_NOTE_DEFAULT = "子代理工具面负面清单(dsh-depth-tool-gate)。baseline=depth>0 全裁; preset_allow=按 preset 豁免; preset_extra_allow=子代按角色专属豁免(不参与主会话回落); preset_extra_deny=按 preset 加裁; main_deny=depth0 主会话显式裁(官方核心工具可裁, 保存时提醒与确认, 要禁用建议另开 preset; dtg 自注册工具在无 keep-only 清单的主会话硬保护不可裁); autoDenyNew=lock 新见工具默认拦截; capabilities=能力标签表(dispatch_composed 动态面, 存在则整体覆盖内置, 删键恢复内置)。[v0.17.0] 名单里的 section:<段名>/context:<上下文名> 条目=裁系统提示段(作废声明)/动态上下文(直接过滤); 不带前缀的自有层工具名(如 cua_run_code)=定义不可见+调用被拒。面板保存前预览确认、自动备份并记台账; 保存即生效(仅之后创建的 agent)。preset_rules=每 preset 专属配置(见 docs/preset-policy.md §3.3)。tool_text_override=工具文案覆盖: 只替换发给模型的工具说明/参数说明(description)文本, 不改任何结构字段; 缺省或为空=完全不介入(见 docs/tool-text-override.md)。main_gate=主会话闸门三态: 键缺省=沿用旧行为(有配置文件即治理主会话); true=治理; false=主会话闸门跳过(子代理治理照常); 新装默认治理主会话: 安装本插件即希望治理与管控; 面板可显式改 true/false; 此缺省只影响全新安装(配置文件不存在的首启), 已有配置文件里的 main_gate 原样保留。";
+const CONFIG_NOTE_DEFAULT = "子代理工具面负面清单(dsh-depth-tool-gate)。baseline=depth>0 全裁; preset_allow=按 preset 豁免; preset_extra_allow=子代按角色专属豁免(不参与主会话回落); preset_extra_deny=按 preset 加裁; main_deny=depth0 主会话显式裁(官方核心工具可裁, 保存时提醒与确认, 要禁用建议另开 preset; dtg 自注册工具在无 keep-only 清单的主会话硬保护不可裁); autoDenyNew=lock 新见工具默认拦截; capabilities=能力标签表(dispatch_composed 动态面, 对象非空才整体覆盖内置, `{}` 或删键恢复内置)。[v0.17.0] 名单里的 section:<段名>/context:<上下文名> 条目=裁系统提示段(作废声明)/动态上下文(直接过滤); 不带前缀的自有层工具名(如 cua_run_code)=定义不可见+调用被拒。面板保存前预览确认、自动备份并记台账; 保存即生效(仅之后创建的 agent)。preset_rules=每 preset 专属配置(见 docs/preset-policy.md §3.3)。tool_text_override=工具文案覆盖: 只替换发给模型的工具说明/参数说明(description)文本, 不改任何结构字段; 缺省或为空=完全不介入(见 docs/tool-text-override.md)。main_gate=主会话闸门三态: 键缺省=沿用旧行为(有配置文件即治理主会话); true=治理; false=主会话闸门跳过(子代理治理照常); 新装默认治理主会话: 安装本插件即希望治理与管控; 面板可显式改 true/false; 此缺省只影响全新安装(配置文件不存在的首启), 已有配置文件里的 main_gate 原样保留。";
 /** 配置原文的 hash(sha256 前 CONFIG_HASH_LEN 位; 入参为 Buffer / 字符串 / 空皆可)。 */
 function configHash(buf) {
 	return createHash("sha256").update(Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf ?? ""), "utf8")).digest("hex").slice(0, CONFIG_HASH_LEN);
@@ -4851,7 +4918,8 @@ function faceExpansion(cur, next) {
  * @returns {{ok:true, ruled:number, action, scope, preset, decision, key, splitFirst, materializeFirst, state, beforeHash, afterHash, backup, warnings, placements, notes?}
  *          | {ok:false, reason:string, error:string, currentHash?: string|null, warnings?: object, mainHit?: object[], selfHit?: object[]}}
  */
-function scopedRule(list, action, opts) {
+function scopedRule(list, action, opts) { return withConfigWriteLock(() => scopedRuleImpl(list, action, opts)); }
+function scopedRuleImpl(list, action, opts) {
 	const o = (opts && typeof opts === "object") ? opts : {};
 	const scope = o.scope === "main" ? "main" : "child";   /* 缺省 child */
 	const X = String(o.preset ?? "").trim();
@@ -5216,6 +5284,7 @@ const gateSvc = {
 		 * 损坏态(文件在但解析不出): 保留「按草稿整份重建」为恢复通道 —— CAS 取损坏原文 hash、自动备份损坏原文、
 		 *   台账带 rebuiltFromCorrupt:true(§4.2 第 10 项)。文件缺失 ⇒ 同样按草稿首建(无原文可备份)。 */
 		try {
+			return withConfigWriteLock(() => {
 			const draft = (payload && typeof payload === "object" && !Array.isArray(payload)) ? payload : {};
 			const has = (k) => Object.prototype.hasOwnProperty.call(draft, k);
 			/* ① CAS 先行: 重读磁盘原文算 hash(不走缓存) */
@@ -5390,6 +5459,7 @@ const gateSvc = {
 			try { audit({ ts: new Date().toISOString(), ev: "config-saved", severity: "info", who: "panel", keys: changes.map((c) => c.key), changed: changes.length > 0, beforeHash: st.hash, afterHash: newHash, backup, protectedConfirmed: mainHit.length ? true : null, protected: mainHit.map((h) => h.name), selfHitExisting: selfDiff.selfHitExisting.map((h) => h.name), expanded, expandedConfirmed: expanded.length ? true : null, ...(exp.partial ? { expandedPartial: true } : {}), normalized, counts: Object.fromEntries(changes.map((c) => [c.key, { before: c.before, after: c.after }])), ...(st.corrupt ? { rebuiltFromCorrupt: true } : {}) }); } catch { /* noop */ }
 			try { if (pendingPlacements.length || ruledPlacements.length) audit({ ts: new Date().toISOString(), ev: "lock-scoped-rule", severity: "info", who: "panel", via: "save", names: pendingPlacements.map((x) => x.name), placements: pendingPlacements, ruledPlacements }); } catch { /* noop */ }
 			return { ok: true, hash: newHash, backup, changed: changes.length > 0, keys: changes.map((c) => c.key), normalized, expanded, pendingPlacements, ruledPlacements, ...(Object.keys(warnings).length ? { warnings } : {}), ...(st.corrupt ? { rebuiltFromCorrupt: true } : {}) };
+			});
 		} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 	},
 	/* 运行时快照 + lock 对账: 面板两栏(配置裁决面 vs 自动发现面)的数据源 */
@@ -5574,6 +5644,7 @@ const gateSvc = {
 	},
 	/* pending 裁决: deny=入 config baseline(继承 preset 例外体系); allow=仅消 pending */
 	rule(names, action, target = "baseline_deny", opts = {}) {
+		return withConfigWriteLock(() => {
 		/* [v0.19.2 §4.3] deny 落盘 = 在**当前完整配置**上只给目标键追加名(其余键原样保留 —— 此前落盘只写 _note / baseline_deny /
 		 * enabled / autoDenyNew 四项, 用户配置的其它键被静默丢掉)。target 可选 main_deny(只影响主会话); 缺省 baseline_deny(所有 depth>0)。
 		 * 与 save 同一条保护 / 备份 / 台账链: 新名命中 PROTECTED_SELF ⇒ self-protected; 新名属 PROTECTED_MAIN 且将使主会话不可见 ⇒
@@ -5668,6 +5739,7 @@ const list = Array.isArray(names) ? names.map(String).filter(Boolean) : [String(
 			log(`裁决 ${list.length} 件 → ${action}${action === "deny" ? `(${target})` : ""}`);
 			return { ok: true, ruled: list.length, action, target, ...(action === "deny" ? { hash: newHash, backup } : {}), ...(ruleWarnings ? { warnings: ruleWarnings } : {}) };
 		} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+		});
 	},
 	/* lock 全文(面板闸门页签) */
 	lockInfo() {
@@ -5704,10 +5776,10 @@ const list = Array.isArray(names) ? names.map(String).filter(Boolean) : [String(
 	 * ★ 幂等: 重复调用不产生差异(已拆分则返回 alreadySplit, 不写盘)。
 	 * ★ 可逆: 删除 main_preset_allow[p] 即回到回落(面板提供撤销)。
 	 * ★ 显式: 只在用户点「拆分」时执行, 插件启动**不自动改**用户 config。 */
-	splitAllow(preset, opts) { return splitUnsplitOp("split", preset, opts); },
+	splitAllow(preset, opts) { return splitUnsplitOpLocked("split", preset, opts); },
 	/* [v0.15 §10] 撤销拆分: 删 main_preset_allow[p] ⇒ 回到回落(行为逐字保真)。
 	 * [v0.19.2·用户裁决] 两方法都改走 splitUnsplitOp —— 与 save 同款的写盘链(CAS / 保护检查 / 备份 / 原子写 / 台账 config-saved); 第二参 opts = { expectHash }。 */
-	unsplitAllow(preset, opts) { return splitUnsplitOp("unsplit", preset, opts); },
+	unsplitAllow(preset, opts) { return splitUnsplitOpLocked("unsplit", preset, opts); },
 	/* [v0.16.12] 生效面预览(纯只读仿真): 给定 preset, 按**已保存配置**复算其主会话(depth0 手开)
 	 * 与子会话(被派单 subagent)的**最终工具面**, 供面板只读观察(√/×)。
 	 * ★ 复用执法权威纯函数(effectiveDeny/resolveMainAllow/resolvePresetRules/pendingDenyFor),
@@ -6176,7 +6248,7 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 		try {
 			const reg = registerTool(ctx, {
 				name: "list_agent_presets",
-				description: "枚举当前 DSH profile 已注册的全部 agent preset(id/name/description/order, 含默认标记)。用于按任务特征选型子代理角色(科研检索/生信/视觉/工头/办公/绘图等), 选定后经 preset_dispatch 的 preset 参数或 subagent 派单引用。数据=运行时注册表(权威, 随 preset 声明热更新); 未注册 ID 不在列。面板「子代理工具面」同源。",
+				description: "枚举当前 DSH profile 已注册且未被 preset_deny 隐藏的 agent preset(id/name/description/order, 含默认标记)。用于按任务特征选型子代理角色(科研检索/生信/视觉/工头/办公/绘图等), 选定后经 preset_dispatch 的 preset 参数或 subagent 派单引用。数据=运行时注册表(权威, 随 preset 声明热更新); 未注册 ID 不在列。面板「子代理工具面」同源。",
 				timeoutMs: undefined,
 				parameters: { type: "object", properties: {} },
 				output: {
@@ -6471,7 +6543,7 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 		} catch (e) { warn("explain_gate 注册失败: " + String((e && e.message) || e)); return () => {}; }
 	}, "dsh-depth-tool-gate.explainGate()");
 
-	/* ⑫ [v0.16.0] describe_tools: **模型侧**查询工具的用途说明(只读)。
+	/* ⑫ [v0.16.0] describe_tools: **模型侧**查询工具的用途说明(不改配置/权限; 会维护说明台账 annotations.json)。
 	 * ★ 为什么需要它(用户裁定 2026-11-15 06:08 的必要配套):
 	 *   完整说明存于 annotations.json, 但那个文件**只有面板读** ⇒ 模型看不到
 	 *   ⇒ 「保存完整说明」若没有模型侧出口, 就只是存了一堆模型读不到的文本
@@ -6482,19 +6554,19 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 	 *   - 说明**不进系统提示**(否则每轮都带全量 ⇒ 成本高且挤占注意力);
 	 *   - 改成**按需查询**: 模型在"不确定某工具干什么"时调一次, 拿完整说明。
 	 *   ⇒ 零常驻成本 + 完整信息可得。
-	 * ★ 参数: names(工具名数组, 空 = 列当前可见面的全部说明)。
+	 * ★ 参数: names(工具名数组, 空 = 列全库说明, 每件带 visible 标注是否在当前工具面内)。
 	 *   keyword(可选): 按关键词过滤(如 "读取"/"search"), 用于"我想找能做某事的工具"。
 	 */
 	ctx.effect(() => {
 		try {
 			const reg = registerTool(ctx, {
 				name: "describe_tools",
-				description: "查询工具的用途说明(只读, 不修改任何状态): 返回指定工具的**完整**一句话用途说明(不截断), 以及它们是否在你的当前工具面内、说明质量(达标/简略/缺)。用于「不确定某件工具到底能干什么」时按需查证, 避免靠被截断的短描述误用工具。不给 names 时返回当前可见面的全部说明; 给 keyword 时按关键词过滤(中英文均可)。",
+				description: "查询工具的用途说明（不改配置/权限；会顺带维护说明台账 annotations.json）: 返回指定工具的**完整**一句话用途说明(不截断), 以及它们是否在你的当前工具面内、说明质量(达标/简略/缺)。用于「不确定某件工具到底能干什么」时按需查证, 避免靠被截断的短描述误用工具。不给 names 时返回**全库**说明（每件带 visible 标注是否在你的当前工具面内）; 给 keyword 时按关键词过滤(中英文均可)。",
 				timeoutMs: undefined,
 				parameters: {
 					type: "object",
 					properties: {
-						names: { type: "array", items: { type: "string" }, description: "要查询的工具名(可省略 = 当前可见面的全部)" },
+						names: { type: "array", items: { type: "string" }, description: "要查询的工具名(可省略 = 全库说明, 逐件标注 visible)" },
 						keyword: { type: "string", description: "按关键词过滤说明(如 读取/search/派单); 不给则不过滤" },
 					},
 				},
@@ -6657,7 +6729,7 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 		try {
 			const reg = registerTool(ctx, {
 				name: "dispatch_composed",
-				description: "按能力标签组装临时工具面并派生子代理执行任务(动态 preset)。capabilities 从配置标签表取(内置标签只含出厂 DSH 自带工具: literature=文献检索面(web 检索+网页抓取+文件读; 学术库需自行接入)/reader=轻读面/reader-lead=轻读面且可再派一级/literature-lead=文献检索面且可再派一级/docs=文档作业最小面(读写编辑+检索+shell+看图); 标签表可由 config.capabilities 整体覆盖, 自定义标签可接入 MCP 工具名, 以实际可用标签为准, 未知标签会直接报错并列出可用项); tools 直传显式工具名(与标签并集, 打补丁式追加)。子代理出生时只保留 allow 名单内工具, 面外一切不可见(含未来新工具)。适用于: 任务只需要一小片工具面、且没有现成细粒度 preset 的场景; 有现成 preset 时优先 preset 派单。\n并行派单: 传 tasks[] 数组(每项含自己的 prompt 与可选 capabilities/tools/description), 一次派出多个独立子代理 —— 各自工具面互不影响、互不等待, 同一轮里可并行跑多件任务; 顶层 prompt/capabilities/tools 作为各任务的默认值。单任务时用顶层 prompt。\n异步语义(默认): 本工具**立即返回**各子代理 id, 不等它们跑完; 各子代理完成时, 结果由宿主作为一条消息投递给本会话(与原生 subagent 工具同范式)。若需要当场拿到结果再继续, 传 wait=true(会等到全部完成, 期间本工具阻塞)。",
+				description: "按能力标签组装临时工具面并派生子代理执行任务(动态 preset)。capabilities 从配置标签表取(内置标签只含出厂 DSH 自带工具: literature=文献检索面(web 检索+网页抓取+文件读; 学术库需自行接入)/reader=轻读面/reader-lead=轻读面且可再派一级/literature-lead=文献检索面且可再派一级/docs=文档作业最小面(读写编辑+检索+shell+看图); 标签表可由 config.capabilities 整体覆盖, 自定义标签可接入 MCP 工具名, 以实际可用标签为准, 未知标签会直接报错并列出可用项); tools 直传显式工具名(与标签并集, 打补丁式追加)。子代理创建时按 allow 名单裁剪继承层, 未知名丢弃; 该机制非执行沙箱: 自有层不受 restrict 管辖(composed 另有 ownAllow 守卫), 组装异常按最小面收口, 续派 60 秒后可能变面; 关键权限仍须宿主审批与基线约束。适用于: 任务只需要一小片工具面、且没有现成细粒度 preset 的场景; 有现成 preset 时优先 preset 派单。\n并行派单: 传 tasks[] 数组(每项含自己的 prompt 与可选 capabilities/tools/description), 一次派出多个独立子代理 —— 各自工具面互不影响、互不等待, 同一轮里可并行跑多件任务; 顶层 prompt/capabilities/tools 作为各任务的默认值。单任务时用顶层 prompt。\n异步语义(默认): 本工具**立即返回**各子代理 id, 不等它们跑完; 各子代理完成时, 结果由宿主作为一条消息投递给本会话(与原生 subagent 工具同范式)。若需要当场拿到结果再继续, 传 wait=true(会等到全部完成, 期间本工具阻塞)。",
 				timeoutMs: undefined,
 				parameters: {
 					type: "object",
@@ -6715,6 +6787,9 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 					try {
 						const cfg = readConfig();
 						if (cfg && cfg.enabled === false) return { ok: false, error: "dsh-depth-tool-gate 已禁用" };
+						/* [2026-12-16 二轮修 P2-1] peer 未就绪 ⇒ 治理降级(无裁剪能力): 拒绝派发, 不创建无裁子代理。
+						 * (agent/created 的返回值只是 serial bail, 不拒 announce ⇒ 必须在 spawn 前闸) */
+						if (!peersReady()) { try { audit({ ts: new Date().toISOString(), ev: "composed-dispatch-refused", severity: "warn", reason: "peer-missing" }); } catch { /* noop */ } return { ok: false, error: "dsh-depth-tool-gate 治理降级(宿主 peer 未就绪): 拒绝派发(不创建无裁剪子代理)" }; }
 						const capsTable = (cfg?.capabilities && typeof cfg.capabilities === "object" && Object.keys(cfg.capabilities).length) ? cfg.capabilities : DEFAULT_CAPABILITIES;
 						let subagents = null;
 						try { subagents = ctx.get("subagents"); } catch { subagents = null; }
@@ -6790,7 +6865,7 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 						for (const plan of plans) {
 							const childId = "dc-" + randomUUID();
 							const label = String(plan.label || (plan.tags.length ? plan.tags.join("+") : `custom-${plan.extraTools.length}件`)).slice(0, 48);
-							PENDING_CAPS.set(childId, { allow: plan.allow, label, expires: Date.now() + CAP_TTL_MS, defs: snapDefs, used: 0 });
+							PENDING_CAPS.set(childId, { allow: plan.allow, label, expires: Date.now() + CAP_TTL_MS, defs: snapDefs, used: 0, parent });
 							/* ★ 双形状兼容(2026-11-25, DSH alpha.2 升级遗留修复):
 							 *   宿主 dsh-subagent 的 startActivation 参数形状在 rc.1→rc.5 之间换了形态——
 							 *   rc.1 读嵌套 spec.request.*; rc.5+/alpha.2 读顶层扁平 spec.*, 且 alpha.2
@@ -7017,13 +7092,17 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 			const now = Date.now();
 			for (const [k, v] of PENDING_CAPS) if (v?.expires < now) PENDING_CAPS.delete(k);
 		}, CAP_TTL_MS);
-		return () => { clearInterval(timer); PENDING_CAPS.clear(); };
+		/* [2026-12-16 二轮修 P2-5] 不 clear 共享表: 重载后 60 秒内仍命中同一份 allow(过期由 TTL 清扫) */
+		return () => { clearInterval(timer); };
 	}, "dsh-depth-tool-gate.capSweeper()");
 
 	/* 主监听: agent/created = 任何 agent 诞生(新建/resume/spawn/fork/member) */
 	ctx.effect(() => {
 		ctx.on("agent/created", ({ agent }) => {
-			gateAgent(agent);   /* 同步快速返回: serial 事件, 慢监听=会话创建卡死 */
+			const gateRec = gateAgent(agent);   /* 同步快速返回: serial 事件, 慢监听=会话创建卡死 */
+			/* [2026-12-16 二轮修 P2-1] 治理降级: 返回非 null ⇒ cordis serial isBailed 短路后续 listener。
+			 * 注意: 返回值不拒 announce(agent 已诞生) ⇒ 真正的门在 executeComposed 的 peersReady 前置闸。 */
+			if (gateRec?.error) return gateRec;
 			/* [v0.19.1] create_goal 影子工具(显式 opt-in): 按 agent 决策, 见 maybeRegisterGoalShadow */
 			try { maybeRegisterGoalShadow(agent, goalShadowDef); } catch { /* 内部已告警 */ }
 		});
@@ -7050,8 +7129,13 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 				}
 				if (!target) return;
 				const old = SCOPES.get(target.id);
-				if (old) { SCOPES.delete(target.id); try { old.dispose?.(); } catch { /* noop */ } }
+				/* [2026-12-16 二轮修 P2-4] 先建后拆(staged swap): 不先删/拆旧 scope。gateMain 成功会
+				 * SCOPES.set 换成新 scope(旧 scope 仍活到此处) → 才 dispose 旧; 失败/未换 → 旧面保留=回滚。 */
 				const rec = gateMain(target, preset);
+				const swapped = SCOPES.get(target.id) !== old;
+				if (swapped && old) { try { old.dispose?.(); } catch { /* noop */ } }
+				if (swapped) { try { const vt = SCOPES.get(target.id)?.ctx?.get?.("tools"); const vs = vt?.view?.(target)?.visible?.size; if (typeof vs === "number") rec.visibleAfter = vs; } catch { /* noop */ } }
+				if (!swapped) { try { audit({ ts: new Date().toISOString(), agentId: target.id, depth: 0, ev: "preset-regate-rollback", sessionId: String(sessionId), preset, error: rec?.error, skipped: rec?.skipped }); } catch { /* noop */ } }
 				/* [v0.19.1] create_goal 影子随 preset 重判(允许集按 preset): 先拆旧影子, 再按新 preset 决策 */
 				try { if (disposeGoalShadow(target.id)) log(`preset 切换: 已拆旧 create_goal 影子 ${String(target.id).slice(0, 24)}`); maybeRegisterGoalShadow(target, goalShadowDef); } catch { /* 内部已告警 */ }
 				try { audit({ ts: new Date().toISOString(), agentId: target.id, depth: 0, ev: "preset-regate", sessionId: String(sessionId), preset, mode: rec?.mode, visibleAfter: rec?.visibleAfter, skipped: rec?.skipped, error: rec?.error }); } catch { /* noop */ }

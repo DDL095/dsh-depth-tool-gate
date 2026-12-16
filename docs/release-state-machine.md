@@ -10,10 +10,10 @@
 | 改了什么 | 生效动作 | 判定方法 | 典型误判 |
 |---|---|---|---|
 | **面板半** `client.js` | **刷新浏览器**（整页刷新；「同步本页面」无效，见 §3） | 徽标显示的客户端版本号变了；受影响控件行为变了 | 以为要重启 |
-| **宿主半** `host.v2.mjs` / `composed-render.mjs` / `prompt-slim.mjs` / `role-briefs.mjs` | **重启 DSH** | 启动日志出现「宿主版本 \<新号\>」；`explain_gate` 的输出形态变了 | 以为刷新页面就够（页面确实是新的，**治理逻辑是旧的**） |
+| **宿主半** `host.v2.mjs` / `host-compat.mjs` / `composed-render.mjs` / `face-core.mjs` / `prompt-slim.mjs` / `role-briefs.mjs` / `peer-resolver.mjs` | **重启 DSH** | 启动日志出现「宿主版本 \<新号\>」；`explain_gate` 的输出形态变了 | 以为刷新页面就够（页面确实是新的，**治理逻辑是旧的**） |
 | **运行位配置** `~/.dsh/profiles/web/depth-tool-gate.config.json` | **无需任何动作** —— 配置热读 | 新建/恢复的会话里 `explain_gate` 报出的规则变了 | 以为要重启（运行中会话不追溯，见 §2） |
 | **能力位表**（`host.v2.mjs` 的 `CLIENT_APIS_SUPPORTED` + `client.js` 的 `CLIENT_APIS`） | 宿主那侧**要重启**；面板那侧刷新 | 徽标点名「缺 xxx」消失 | 只改一端 ⇒ 探针 V9 转红（见 §4） |
-| **宿主侧代码**（`host.v2.mjs` / `composed-render.mjs` / `prompt-slim.mjs` / `role-briefs.mjs` / `peer-resolver.mjs`） | **要重启** | 徽标报「宿主待重启（盘上代码比运行中的新）」 |
+| **宿主侧代码**（`host.v2.mjs` / `host-compat.mjs` / `composed-render.mjs` / `face-core.mjs` / `prompt-slim.mjs` / `role-briefs.mjs` / `peer-resolver.mjs`） | **要重启** | 徽标报「宿主待重启（盘上代码比运行中的新）」 |
 | **随包文档** `docs/*.md` | 刷新页面（README 里的图与表随包走） | 文档表里的链接目标真实存在（探针 §23 断言） | — |
 
 ⚠ **一行判据**：`client.js` 是浏览器下载的静态脚本，宿主每次都从盘上发 ⇒ **面板永远是新的**；

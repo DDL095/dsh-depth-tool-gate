@@ -45,7 +45,7 @@
 面板「📊 调用频率」Tab 或网关方法 `usageStats()`：per-tool 总量 + per-preset 分桶 + 最近 40 个会话的明细。数据=dtg 自采（`session/event` 的 `tool/call` 事件，O(1) 内存计数，键上限 4096，超限归并 `__overflow__`），快照落盘 `depth-tool-gate.usage.json` → **重启不清零**；不落 arguments（敏感+体积）。口径=调用尝试次数（不分成败）。
 
 ## Q7: dispatch_composed / 能力标签是什么？
-动态最小工具面派单：`capabilities=["literature","reader"]` 标签取并集 → spawn 子代 + `restrict({allow})` keep-only（面外一切不可见，未来新工具自动不可见）。标签表=config `capabilities`（存在且非空时**整体覆盖**内置；内置是**兜底表**，标签组数与每组件数以 `host.v2.mjs` 的 `DEFAULT_CAPABILITIES` 现读为准 —— 本文**不抄具体数字**，抄了必随工具增删而漂）。标签写错=**直接失败**并列出可用标签；标签里在当前环境不存在的工具名在组装时被丢弃并写告警日志，其余保留（极端情况下可能是空面）。完整规则（校验、预挂、组装、回执形状、台账字段、自定义标签与 MCP 接入）见 [composed-dispatch.md](./composed-dispatch.md)。dispatch_composed 本身不进子代默认 baseline。
+动态最小工具面派单：`capabilities=["literature","reader"]` 标签取并集 → spawn 子代 + `restrict({allow})` keep-only（按 capabilities/tools 并集裁剪继承层，未知名丢弃；该机制非执行沙箱：自有层不受 restrict 管辖（composed 另有 ownAllow 守卫）、组装异常按最小面收口、续派 60 秒后可能变面）。标签表=config `capabilities`（存在且非空时**整体覆盖**内置；内置是**兜底表**，标签组数与每组件数以 `host.v2.mjs` 的 `DEFAULT_CAPABILITIES` 现读为准 —— 本文**不抄具体数字**，抄了必随工具增删而漂）。标签写错=**直接失败**并列出可用标签；标签里在当前环境不存在的工具名在组装时被丢弃并写告警日志，其余保留（极端情况下可能是空面）。完整规则（校验、预挂、组装、回执形状、台账字段、自定义标签与 MCP 接入）见 [composed-dispatch.md](./composed-dispatch.md)。dispatch_composed 本身不进子代默认 baseline。
 
 **并行**：传 `tasks[]` 可一次派出多个独立子代（各有自己的 prompt 与自己的面，互不等待）——例如同时读三篇论文。顶层 `prompt`/`capabilities`/`tools` 作各任务的默认值。
 
@@ -58,7 +58,7 @@
 
 ## Q9: 上下文治理（段 / 动态上下文 / 自有层工具）怎么管？
 不新增配置键，复用现有名单键：系统提示静态段写 `section:<段名>`、动态上下文写 `context:<名字>`、agent 自有层工具写裸名（如 `cua_run_code`），进 `main_deny`（主会话）/ `baseline_deny`（全部子代）/ `*_extra_deny` 与 `preset_rules.deny`（按角色）。三条例外：① **keep-only 主会话**（角色配了正面清单）：负面名单（`main_deny` / 角色加裁）里点名的段 / 上下文照裁，而**写在正面清单里的前缀条目是显式保留**（v0.20.1 起；此前被忽略并记 `context-rule-unsupported`）——负面名单里的同名条目不再作废它，台账 `context-rule-keep`；要强制裁用 `preset_rules[角色].deny`（两层共用，提醒连带）；非 MCP 自有层工具只认 `preset_rules[角色].deny`；② **按需 MCP 件**（`mcp__*`）不走上下文派生，仍由 restrict + guard 管；③ gate 时**未注册**的自有层件先进 `deferred`，等出现后核验再处置。执法三形态：段 → 改写成**作废（retire）**形态（新 agent 整段不出现，已有会话追加一条作废声明）；动态上下文 → 组装时**直接过滤**（标 `required` 的不裁并告警）；自有层工具 → 定义不下发 + 调用被 guard 拒。核心保护集（`harness:identity` 等 7 个完整名）宿主**不裁**：写进 deny 型名单会**整次保存被拒** + 告警；写在正面清单里则被宿主**忽略**（不是拒绝）。保护按**完整名单**判定，不按前缀。
-规则随 agent 固定（`agent/created` 时派生，切 preset 会重裁），只对**之后创建 / 恢复**的 agent 生效，运行中的会话不变；0.17.0 起**不预置**任何上下文规则，由用户在面板勾选。`dispatch_composed` 派出的子代**只看全局底线**（`baseline_deny`），不看角色设置。按角色差异化写法见 `docs/context-gate-v0.18.0.md`。面板「🧩 上下文治理」的 🔍 / 🤖 生成裁决提示词并**即复制**——拿到提示词后的闭环（查证 → 四问 → VERDICT → 回写 → 验证）见 [context-adjudication-guide.md](./context-adjudication-guide.md)。
+规则随 agent 固定（`agent/created` 时派生，切 preset 会重裁），只对**之后创建 / 恢复**的 agent 生效，运行中的会话不变；0.17.0 起**不预置**任何上下文规则，由用户在面板勾选。`dispatch_composed` 派出的子代**只看全局底线**（`baseline_deny`），不看角色设置。按角色差异化写法见 `docs/context-adjudication-guide.md`。面板「🧩 上下文治理」的 🔍 / 🤖 生成裁决提示词并**即复制**——拿到提示词后的闭环（查证 → 四问 → VERDICT → 回写 → 验证）见 [context-adjudication-guide.md](./context-adjudication-guide.md)。
 
 ## 权威数据源
 - 配置：`~/.dsh/profiles/web/depth-tool-gate.config.json`（热读，保存即生效）

@@ -1,6 +1,6 @@
 {
   "name": "dsh-depth-tool-gate",
-  "version": "0.20.2",
+  "version": "0.20.3",
   "private": false,
   "type": "module",
   "description": "Deny-list tool-surface gating for DSH agents: scope subagent and main-session tool visibility, gate newly appearing tools, compose minimal tool surfaces on demand, and audit every decision.",
@@ -74,6 +74,9 @@
     "docs/tool-text-override.md",
     "docs/tool-text-override.seed.json",
     "docs/context-adjudication-guide.md",
+    "docs/context-gate-v0.17.0.md",
+    "docs/context-gate-v0.18.0.md",
+    "docs/context-gate-v0.18.1.md",
     "docs/context-gate-flow.drawio",
     "docs/context-gate-flow.svg",
     "docs/context-gate-flow.drawio.png",

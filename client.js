@@ -87,7 +87,7 @@ window.__ModuleLoader__.load({
 	factory: (require) => {
 		/* 版本镜像(见文件头注释)。★ 必须声明在 factory 内: 顶层 const 是全局词法绑定, 同一页面第二次执行本脚本(插件管理页
 		 * 的「同步本页面」/ 热重载)即重复声明 ⇒ 整个脚本不执行 ⇒ 宿主报 loaded without registering(2026-11-26 生产实测) */
-		const CLIENT_VERSION = "0.20.2";   /* [v0.20.2] 版本镜像随 package.json 同步(本版 client 无功能改动, 纯镜像; 上一处镜像改动见 [v0.20.1] 条目) */
+		const CLIENT_VERSION = "0.20.3";   /* [v0.20.3] 版本镜像随 package.json 同步(本版 client 无功能改动, 纯镜像; 上一处镜像改动见 [v0.20.2] 条目) */
 		/* [v0.18.4] 面板**所需**的宿主接口能力位(R17: 版本徽标按能力位判「宿主待重启」)。
 		 * ★ 判据: 宿主 status 下发的 client_apis 覆盖这里全部 ⇒ 宿主已支持面板要的一切 ⇒ 不提示待重启;
 		 *   缺任一项 ⇒ 宿主没重启到能支持该能力的代码 ⇒ 提示并点名缺哪项。

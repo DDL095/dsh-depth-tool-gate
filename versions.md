@@ -10,7 +10,9 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 
 | 版本 | npm | GitHub Release | 说明 |
 |---|---|---|---|
-| **0.20.2** (2026-12-13; 2026-12-14 收尾对账) | **待发**（用户手动发布; 核对命令 `node scripts/release-reconcile.mjs 0.20.2`） | 已建（2026-12-14; tag `v0.20.2` → 发布仓 `28f2d12` 同步自源仓 `5c16393`; 资产 `dsh-depth-tool-gate-0.20.2.tgz` sha256 `8d726529…7d444` GitHub digest / 本地 / 直连下载三方一致, HTTP 200, isDraft=false） | **engines.dsh 上界放宽 `<0.3.0-0`→`<0.4.0-0`**: DSH 0.3.0-rc.1 升级兼容(与 moa-native 同款), 放宽后 rc.1 自然过 boot 闸无需版本豁免; 无功能改动。★ 需重启; 详情见升级卷宗 0.3.0-rc.1-20261213。**2026-12-14 收尾对账**（同版本号内补漏, 不另起版）: 90 支探针回归定性后修齐当日遗漏 —— 版本镜像刷齐(`client.js` CLIENT_VERSION / README 双语徽标与安装示例 0.20.1→0.20.2, 五支探针的版本镜像红全数转绿: smoke-readme-facts 5 条 / panel-ctx-role·save-runtime·panel-config-safety·panel-scoped-rule 各 V1/S1 + 连带的变异通道与阴性对照); 其中 save-runtime V1 / panel-config-safety S1 / panel-scoped-rule S1 三处把版本**写死在断言里**属「测试陈旧」(每升版必假红), 按 tool-text-override C13 的 v0.19.1 先例改派生式(status().version 或 CLIENT_VERSION == package.json), 变异通道同步泛化; README 双语与 `docs/compatibility.md` 的 engines 陈述回填 `<0.4.0-0` 并新增 0.20.2 兼容矩阵行(rc.1 生产运行时实测 + 消费面静态复核); `probe-engines-compat` A6/A8a 断言随放宽更新(A8a 改从 manifest 派生); `probe-tool-text-override` 补 rc.1 `personaPrefix/personaSuffix` fixture; `verify-track` 期望表补 `cordis_inspect`。**host 逻辑零改动**; client 仅版本常量(刷新页面即生效, 宿主无需重启)。**第二轮收尾(2026-12-14 下午, 整体修复与文档对齐)**: `docs/parameters.md` 的 `engines.dsh` 参数台账回填 `<0.4.0-0`(原值停在 `<0.3.0-0`, 改上界时漏更新); README 双语 Requirements 的 `tools.view()` 表述订正(0.2.3-alpha.3 起原生 `view()` 已移除, 由插件兼容 view 提供); `host-compat.mjs` 头注释与 `docs/compatibility.md`「形状双兼容」节补 rc.1 复核结论(仍为 ROOT_REGISTRY 形状, 读口全在位); `docs/compatibility.md` 0.20.2 矩阵行补出厂对账(出厂工具名 71→72 / 能力表零死名 / 出厂 cordis preset 对照 core3 零滞后 / prompt-slim 遮蔽零漂移 / 随包基线本机名为历史卫生项); canary 期望值刷新(`scripts/golden/p0-canary-expect.json`: seen 156→157 / pending 0→1, 待裁决件 `slot_resolve` 于 2026-12-09 首见, 属用户按作用域裁决的事项); `post-restart-verify.mjs` 回归段加环境性 SKIP 豁免(`probe-alpha3-compat` / `probe-env-registry` 在已装宿主缺被测形态时按设计 exit 2, 既不计绿也不计红、单独报出) |
+| **0.20.3** (2026-12-16) | **待发**（用户手动发布; 核对命令 `node scripts/release-reconcile.mjs 0.20.3`） | 未建 | 第二轮审查修复 W1–W6+f9（见下节） |
+| **0.20.2+未发布修复** (2026-12-15) | **不发**（已并入 0.20.3） | 未建 | **deny guard 补拒晚注册自有层工具**: MCP resource 等共享工具可在 `agent/created` 后才注册进 caller 自有层，出生时的 `restrict` 不裁自有层；现 deny 模式对最终负面名单内、且本次调用已解析到定义的非 MCP 工具统一拒调，allow 模式不变。新增 F2 真宿主回归与 M53 变异通道；`probe-context-gate.mjs` 289/0。★ host 改动需重启；详情见下方专节 |
+| **0.20.2** (2026-12-13; 2026-12-14 收尾对账) | **不发**（用户裁定 2026-12-16：旧版不发，内容已被 0.20.3 覆盖） | 已建（2026-12-14; tag `v0.20.2`） | **engines.dsh 上界放宽 `<0.3.0-0`→`<0.4.0-0`**: DSH 0.3.0-rc.1 升级兼容(与 moa-native 同款), 放宽后 rc.1 自然过 boot 闸无需版本豁免; 无功能改动。★ 需重启; 详情见升级卷宗 0.3.0-rc.1-20261213。**2026-12-14 收尾对账**（同版本号内补漏, 不另起版）: 90 支探针回归定性后修齐当日遗漏 —— 版本镜像刷齐(`client.js` CLIENT_VERSION / README 双语徽标与安装示例 0.20.1→0.20.2, 五支探针的版本镜像红全数转绿: smoke-readme-facts 5 条 / panel-ctx-role·save-runtime·panel-config-safety·panel-scoped-rule 各 V1/S1 + 连带的变异通道与阴性对照); 其中 save-runtime V1 / panel-config-safety S1 / panel-scoped-rule S1 三处把版本**写死在断言里**属「测试陈旧」(每升版必假红), 按 tool-text-override C13 的 v0.19.1 先例改派生式(status().version 或 CLIENT_VERSION == package.json), 变异通道同步泛化; README 双语与 `docs/compatibility.md` 的 engines 陈述回填 `<0.4.0-0` 并新增 0.20.2 兼容矩阵行(rc.1 生产运行时实测 + 消费面静态复核); `probe-engines-compat` A6/A8a 断言随放宽更新(A8a 改从 manifest 派生); `probe-tool-text-override` 补 rc.1 `personaPrefix/personaSuffix` fixture; `verify-track` 期望表补 `cordis_inspect`。**host 逻辑零改动**; client 仅版本常量(刷新页面即生效, 宿主无需重启)。**第二轮收尾(2026-12-14 下午, 整体修复与文档对齐)**: `docs/parameters.md` 的 `engines.dsh` 参数台账回填 `<0.4.0-0`(原值停在 `<0.3.0-0`, 改上界时漏更新); README 双语 Requirements 的 `tools.view()` 表述订正(0.2.3-alpha.3 起原生 `view()` 已移除, 由插件兼容 view 提供); `host-compat.mjs` 头注释与 `docs/compatibility.md`「形状双兼容」节补 rc.1 复核结论(仍为 ROOT_REGISTRY 形状, 读口全在位); `docs/compatibility.md` 0.20.2 矩阵行补出厂对账(出厂工具名 71→72 / 能力表零死名 / 出厂 cordis preset 对照 core3 零滞后 / prompt-slim 遮蔽零漂移 / 随包基线本机名为历史卫生项); canary 期望值刷新(`scripts/golden/p0-canary-expect.json`: seen 156→157 / pending 0→1, 待裁决件 `slot_resolve` 于 2026-12-09 首见, 属用户按作用域裁决的事项); `post-restart-verify.mjs` 回归段加环境性 SKIP 豁免(`probe-alpha3-compat` / `probe-env-registry` 在已装宿主缺被测形态时按设计 exit 2, 既不计绿也不计红、单独报出) |
 | **0.20.1** (2026-12-09) | **不发**（内容已被 0.20.2 覆盖，随 0.20.2 上线） | 未建（跳过，内容随 0.20.2 上线） | **正面清单点名的段 / 上下文 = 显式保留**: 修手开 `cua-deep` 主会话「工具在、指引段被作废」—— keep-only 主会话里正面清单显式写下的段 / 上下文不再被 `main_deny` / 角色加裁作废（`preset_rules[p].deny` 点名的仍裁），新台账 `context-rule-keep`。★ 通用规则、无 preset 特判；host/client 改动需重启；详情见下方 v0.20.1 节 |
 | **0.20.0** (2026-12-08) | **已发** | 已建（tag v0.20.0） | **待裁决新工具按作用域裁决**: 新键 `preset_extra_allow` + 面板「⚖ 按作用域裁决」/ `scripts/config-revise.mjs rule` + lock 条目 `rulings` 凭据（配置承载, lock 留凭）+ `preview_gate` 增 `draftPath` / `plan --draft-out` + 宿主与脚本共用的集合组合层 `face-core.mjs`。★ host/client 改动需重启；版本标记 = 源仓 commit `04b36de`；详情见下方 v0.20.0 节 |
 | 0.16.3 | **不发** | 保留 | 内容已被 0.16.4 完全覆盖 |
@@ -29,7 +31,7 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 | **0.16.15+未发布修复** (2026-11-25) | **不发**（用户裁定 2026-11-25：不单独推版本号，相关 commit 留待合并到 0.17 一并发） | 未建 | dispatch_composed 派单全瘫修复 + 官方 MCP 加载管控调研入档（见下方同日条）。当时 `package.json` 版本号保持 0.16.15 不动；**已于 2026-11-26 随 0.17.0 一并提交** |
 | **0.19.1** (2026-12-06) | **不发**（内容已被 0.20.0 覆盖） | 未建（跳过，内容随 0.20.0 上线） | **发布前修复**: 新装首启落盘默认配置 + `main_gate` 三态（老用户零变化；新装主会话治理默认关闭，面板可开）；内置能力标签只含出厂工具（6 标签 92 项 → 5 标签 47 项）；包内 patch 移除 `sci-lite`、禁用 `tool-workflow`；缺岗位引导文件记台账；`create_goal` 影子工具改显式 opt-in；`dispatch_composed` wait 回执并入失败项；正面清单模式下显式 deny 对自有层工具生效；面板去本机硬编码；回归探针重定基线与隔离；新增 `docs/composed-dispatch.md`。★ host/client 改动需重启；本机 `sci-lite` preset 部署时迁到 profile 级 patch；版本标记 = 源仓 commit `0e0b858`；详情见下方 v0.19.1 节 |
 | **0.19.2** (2026-12-07) | **不发**（内容已被 0.20.0 覆盖） | 未建（跳过，内容随 0.20.0 上线） | **配置治理**：面板保存加固（CAS 并发检测 / 两级保护 / 自动备份 / 台账）+ 只读工具 `preview_gate` 写前仿真 + 修订脚本 `scripts/config-revise.mjs`（plan / apply / rollback / verify，修订账本）+ 面板首个页签「🏠 插件总览」（复制修订委托提示词）+ `docs/config-revision-guide.md`（《配置修订规范》）。★ host/client 改动需重启；版本标记 = 源仓 commit `04216d8`；详情见下方 v0.19.2 节 |
-| **0.19.0** (2026-12-06) | **不发**（内容已被 0.20.0 覆盖；2026-12-06 只读审计实测 npm 无此版本，见 `dtg-audit/release-readiness/A-gates-20261206.md` §6.1 / §6.2） | 未建（跳过，内容随 0.20.0 上线；同一审计：无对应 tag / Release） | **工具文案覆盖 `tool_text_override`**：config 新顶层键，只替换工具级与参数 description（结构字段一律忽略并告警）；挂点 = `SystemPrompt.prototype.assemble` 后置包装（只改发给模型的游离副本，按 agent 创建时冻结）；面板新增只读页签；配套 `docs/tool-text-override.md` 与种子草案（种子后按盲审收敛口径重建，仅文档）。**本版同时收入 v0.18.8 版本标记 `276cdde` 之后未单独发版的改动**：图像七件口径扩展（原「0.18.8+未发布」行）+ allow(正面清单)模式「工具裁了配套说明段没裁」半裁泄漏修复（`2cae4b4` 的 dtg 部分）+ 内建 `DEFAULT_BASELINE` / `config.default.json` 去名 `simulate_prune`（`73ed0e6` 的 dtg 部分）。★ host 改动需重启；版本标记 = 源仓 commit `2fdc4c5`；详情见下方 v0.19.0 节 |
+| **0.19.0** (2026-12-06) | **不发**（内容已被 0.20.0 覆盖；2026-12-06 只读审计实测 npm 无此版本，见 发布就绪审计报告 §6.1 / §6.2） | 未建（跳过，内容随 0.20.0 上线；同一审计：无对应 tag / Release） | **工具文案覆盖 `tool_text_override`**：config 新顶层键，只替换工具级与参数 description（结构字段一律忽略并告警）；挂点 = `SystemPrompt.prototype.assemble` 后置包装（只改发给模型的游离副本，按 agent 创建时冻结）；面板新增只读页签；配套 `docs/tool-text-override.md` 与种子草案（种子后按盲审收敛口径重建，仅文档）。**本版同时收入 v0.18.8 版本标记 `276cdde` 之后未单独发版的改动**：图像七件口径扩展（原「0.18.8+未发布」行）+ allow(正面清单)模式「工具裁了配套说明段没裁」半裁泄漏修复（`2cae4b4` 的 dtg 部分）+ 内建 `DEFAULT_BASELINE` / `config.default.json` 去名 `simulate_prune`（`73ed0e6` 的 dtg 部分）。★ host 改动需重启；版本标记 = 源仓 commit `2fdc4c5`；详情见下方 v0.19.0 节 |
 | **0.18.8** (2026-11-30) | **不发**（内容已被 0.20.0 覆盖） | 未建（跳过，内容随 0.20.0 上线） | DSH 0.2.3-alpha.3 根注册表双兼容：新增 host-compat.mjs，模型面包装按形状选 definitions/getAll，兼容 view 支撑 known/restrictable/visible，guard 用 exec.definition；含 CUA 部分树纪律。主会话复跑 alpha.3 真件探针与既有回归链 exit 0；生产生效仍需换包/重启 | |
 | **0.18.8+未发布** (2026-12-04) | **不发**（用户裁定：随下一版合并） | 未建 | **图像七件口径扩展**：docs/tool-annotations.md §3.7 六件→七件 + 域豁免由「illus-deep/aigen-deep」扩至**图像四域**（aigen/illus/paint/gallery-deep）+ preset-policy 豁免表同步 + new-user-framework / tool-modules 补注 + 四份岗位引导补第七件 + client.js 回退分组「画廊(6)」→「(7)」与 ORIGIN 补条 + 运行位 annotations.json 第七件人工裁决理由。★ **host 执法逻辑零改动**（`DEFAULT_BASELINE` 内建蓝本仍 40 件，第七件只在运行位 `config.json`）。★ **生效时点**：岗位引导由 role-briefs 在 **preset 挂载(apply)时读一次 md 并注册静态 section** ⇒ 运行中已挂载的 preset 沿用旧文本，**需重启 dsh web**（19:43 实测坐实，见下节）；client.js 改动刷新页面即生效；annotations.json 人工裁决需重启后读盘转 manual 才受保护。**已于 2026-12-06 随 v0.19.0 一并提交**（版本标记 = 源仓 commit `2fdc4c5`；内容并入下方 v0.19.0 节） |
 | **0.18.6** (2026-11-27) | **不发**（内容已被 0.20.0 覆盖） | 未建（跳过，内容随 0.20.0 上线） | **修子代面归因误判**: 「`preset_allow 正面清单外`」这一档的判据原本是「不在豁免集里」⇒ 把**任何**不可见件都算成 dtg 的责任, 且**排在 `host-restrict` 兜底档之前** ⇒ 抢在本不属于它的档位上。实测坐实(2026-11-27 cua-deep 域会话): `timeline_tree/tasks/pull/read/reply` 5 件不可见, 归因落「preset_allow 正面清单外(cua-deep)」; 但 dtg 的四张名单(baseline_deny/preset_extra_deny/pending/preset_rules.deny)**都没裁它们** —— 真裁者是**宿主 `dsh-timeline`**(`tools.restrict({deny: planningTools})` 让位给 `timeline_*`) ⇒ 归因误判(与 v0.18.5 修的 host-restrict 档同一个病, 只是发生在 depth>0)。新判据 = 该档只在「**dtg 确实裁了它**」(落在 `dtgOwnCut` 里)时才成立; dtg 没裁 ⇒ 不落这一档 ⇒ 落到真正裁它的 `host-restrict` 兜底档。文案同步更正: 子代侧 `preset_allow` 的真实语义是**豁免**(deny 合成里做 ∖ 减法), 不是正面清单 ⇒ 「正面清单外」→「豁免集外」。探针: 新增 `scripts/probe-subagent-attr.mjs`(18/0: 静态判据 + 变异通道 + 抽真源码求值五个场景), `probe-explain-preset-attr.mjs` 用例适配新判据 + 补「dtg 未裁的件不落此档」的反向断言(13/0); 文档六处同步(canary 档位表 / README 双语 / agent-faq / _common role brief)。裁剪执法行为**零变化**(只改诊断归因) | |
@@ -42,6 +44,30 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 | **0.17.0** (2026-11-26) | **不发**（内容已被 0.20.0 覆盖） | 未建（跳过，内容随 0.20.0 上线） | 上下文控制面：名单里的 `section:`/`context:` 前缀条目裁系统提示段与动态上下文，被点名的 agent 自有层工具（如 `cua_run_code`）定义不可见+调用被拒；含 0.16.15+ 未发布修复（dispatch_composed 双形状等，见下条）。★ host 改动需重启；**0.17.0 不预置任何上下文/自有层规则**（升级后行为与 0.16.15 一致，由用户在面板勾选） |
 
 > ★ **0.17.0–0.19.2 不发到 npm 同属裁定**（2026-12-08 用户指令「先清理，然后发布」：只发 0.20.0，内容已被它覆盖）：上表逐行标「不发」，GitHub Release 跳过；各版的内容与版本标记保留在上表与下方对应版本节，不是漏发，不要顺手补发。
+
+## v0.20.3 (2026-12-16) —— 第二轮审查修复 W1–W6+f9
+
+> 定位: 2026-12-15 第二轮修订审查所提 P1/P2 项的整体修复（W1–W6）+ 重启后 f9 验收收口。★ host/client 改动需重启生效。
+> 版本标记: 本条所在的源仓 commit（`git log -S "v0.20.3" -- versions.md`）。
+
+### 做了什么
+- **W1 moa 面板保存契约（P1-4 + P2-12）**: 面板「读→改→保存→host load」往返不再丢字段、清空能生效 —— 清空改送 `null`（host 只认 `null` 删键）、`settle_ms=0` 可保存、`refs.kind` / `refs.effort` 与顶层 `inputModalities` 读回保真、配方未知键保留；显式 `refs: []` 不再回落四路。
+- **W2 dtg 失败契约（P1-1 起）**: composed keep-only 对自有层非 MCP 工具按 ownAllow 白名单默认拒（P1-1）; gateComposed 异常退最小面（P1-2）; peer 未就绪拒绝派发（P2-1）; preset 切换 staged swap 失败保旧面（P2-4）; 去绝对承诺文案（P1-3）。
+- **W3 dtg 生命周期**: SCOPES / PENDING_CAPS 跨热重载共享（P2-3/P2-5）; 补挂源只看 lineage（P2-2）。
+- **W4 moa relay 一致性**: relay 派生态 / 上下文窗取 chain（P2-10）; guidance 缓存键纳入配置（P2-11）。
+- **W5 写盘安全与其它 P2**: dtg 配置写入加锁（P2-6）; moa 配置/trace 原子写（P2-7）; gateBypass 补 purpose（P2-14）; eval `?run=` 路径校验（P2-13）。
+- **W6 D 系列文档与发布物 + f9**: 文档与发布物对齐、版本镜像刷齐、origin-groups 生产事实更新。
+
+### 验证
+- 全量 `node scripts/post-restart-verify.mjs`: 5 pass / 0 fail（canary 8/0、84 套 probe 零红、事实闸 164/0、版本三处一致 0.20.3）。
+- `probe-context-gate.mjs` 318/0；`probe-release-docs` 244/0；`smoke-readme-facts` 164/0；moa `run-all-suites --skip canary` 29 通过 / 0 意外红 / 1 已知环境红（verify-v13 401）。
+
+## v0.20.2+未发布修复 (2026-12-15) —— deny guard 覆盖晚注册自有层工具
+
+> 定位: 官方 MCP resource 三件共享工具可在 `agent/created` 后才注册进 caller 自有层；自有层不受出生时 `restrict` 的 allow/deny mask 约束，若 gate 时已知道其名，就不会进入 `deferred` 通道，旧 guard 因而漏拦。现 deny 模式在本次调用已解析到定义时，对最终负面名单内的所有非 MCP 工具统一拒调；allow 模式与无定义的幽灵名调用保持原语义。★ host 改动需重启。
+
+### 验证
+- `scripts/probe-context-gate.mjs`: 289 passed / 0 failed；新增 F2（gate 时已知 → gate 后自有层同名件可见 → guard 拒调）与 M53（去掉补拒即转红），并保留 X20c（别的 agent 自有层同名件不冒报）与 F2-2（名单外工具不受影响）。
 
 ## v0.20.1 (2026-12-09) —— 正面清单点名的段 / 上下文 = 显式保留
 
@@ -94,7 +120,7 @@ v0.17.0 把正面清单里的前缀条目当「不支持 ⇒ 忽略」, v0.18.7 
 - host/client 改动需重启生效(用户自行重启); 修订脚本独立于宿主运行, 不需重启。
 
 ### 发布
-- **已发**（用户手动 npm publish，2026-12-08 12:38 北京 = `2026-12-08T04:38:57Z`）。npm latest = 0.20.0（线上版本总数 17，包内 51 件），`dist.shasum` `e137fc49bbd48ecd73d1e09bc1187bf4c53c1f7c`；GitHub Release 已建（tag `v0.20.0` → 发布仓提交 `54329a1`，资产 `dsh-depth-tool-gate-0.20.0.tgz`，sha256 `12e3b98589abb75532028897596cc7ec078df2f22390f69ad3adacdbe553bd48`）。发布后三方对账 `node scripts/release-reconcile.mjs 0.20.0` ⇒ ALL PASS（21 pass / 0 fail）。包内本台账为打包时快照（npm 列当时标未发布），living 台账以源仓为准 —— 设计内时间差，不重打包不重传资产。
+- **已发**（用户手动 npm publish，2026-12-08 12:38 北京 = `2026-12-08T04:38:57Z`）。GitHub Release 已建（tag `v0.20.0`，资产 `dsh-depth-tool-gate-0.20.0.tgz`）。发布后三方对账 `node scripts/release-reconcile.mjs 0.20.0` ⇒ ALL PASS（21 pass / 0 fail）。包内本台账为打包时快照（npm 列当时标未发布），living 台账以源仓为准 —— 设计内时间差，不重打包不重传资产。
 
 ## v0.19.2 (2026-12-07) —— 配置治理: 保存加固 + 写前仿真 + 修订脚本 + 配置修订规范
 
@@ -174,7 +200,7 @@ v0.17.0 把正面清单里的前缀条目当「不支持 ⇒ 忽略」, v0.18.7 
 - 直挂源码, 重启后生效(用户自行重启); 种子条目待盲审后写入运行位 config。
 
 ### 发布
-- **不发**(内容已被 0.20.0 覆盖)。(2026-12-06 只读审计实测: npm 线上无 0.19.0, 发布仓亦无对应 tag / Release —— `dtg-audit/release-readiness/A-gates-20261206.md` §6.1 / §6.2; 当时发 / 不发尚无裁定记录。)
+- **不发**(内容已被 0.20.0 覆盖)。(2026-12-06 只读审计实测: npm 线上无 0.19.0, 发布仓亦无对应 tag / Release —— 发布就绪审计报告 §6.1 / §6.2; 当时发 / 不发尚无裁定记录。)
 
 ### 版本标记之后的提交(提交时 `package.json` = 0.19.0; 2026-12-06 按 git 历史补录)
 - **文案覆盖种子按盲审收敛口径重建 + 文档口径修正**(`4df128d`, 2026-12-06 12:21; 仅文档与种子草案, 不含 host/client 代码, 提交说明自述版本维持 0.19.0、无需 sync/重启):
@@ -311,7 +337,7 @@ getApp → dsh-cua select() (lib/index.js:1140-1160)
   ⇒ 改实例会漏; 改原型必生效(与本仓「definitions 已包装(prototype)」同一手法)。
 - **父会话定位**: 域会话 header 带 `parentSession`(`dsh-subagent/lib/index.js:308`) ⇒
   `agents.get(parentSession)` 取活 agent。实测域会话 header 原文:
-  `{"parentSession":"session-68bf8805-…","origin":"subagent","delegationDepth":1,"agentPreset":"cua-deep"}`。
+  `{"parentSession":"session-<id>","origin":"subagent","delegationDepth":1,"agentPreset":"cua-deep"}`。
 - **轮询重试**: 沙箱实测服务**晚于本插件就绪**(首挂日志「userQuestions 服务不可得」)
   ⇒ 一次不中就永久放弃 = 静默失效 ⇒ 改为轮询重试(上限约 60s)+失败告警。
 - fail-safe 全覆盖(服务不可得/原型无 ask/取父失败/判定出错 ⇒ 原样放行); 只跳一层
@@ -465,7 +491,7 @@ getApp → dsh-cua select() (lib/index.js:1140-1160)
 - `scripts/probe-panel-ctx-role.mjs` 146/0 = 既有 109 + F 组 23 条(一级 / 二级折叠与 aria-expanded / 共享键 / 分组组序 / 行·组·类三入口的提示词内容 / 全局与角色两通道 / 即复制与弹层同文 / copyText 三路文案与 getter el / 延后取 ref 选中**新**元素 / ref=null 不称已全选 / writeText 同步抛错 / 三条早返回不折叠 / 保护集折叠 / loadFold 默认态 / 不可勾选行不入批量 / ownTools 组头文案) + 变异 XF1–XF14 全部转红。
 - 既有六个面板探针全绿(panel-ctx-role 109→146 / host-parity 85 / layers 26 / client-render 22 / fallback-zero 11 / panel-version 12); 宿主探针 context-gate / preset-rules 不受影响(宿主未改)。
 - 全量回归 64 项: 与本版相关的红只有 `smoke-readme-facts` 的 4 条 README 版本号(文档回写后绿); 其余 9 项红在未改动的 main 上数字完全一致 ⇒ 既有红(`probe-allow-split` / `probe-client-groups` / `probe-panel-merge-mpa` / `probe-panel-v142/v143/v144` / `probe-sandbox-p0` / `probe-source-pending` / `verify-track`)。回归 runner 自本版起给子进程注入隔离 `DSH_HOME`(R16)。
-- 一轮多模型审查(`D:/piworkspace/moa-runs/dsh-dtg-v0181-r1`, 6 路 + 聚合): 无 P0; 两条 P1(无 clipboard API 路径的回退时序 / 冒号前缀被升格为来源)已修; P2 中 ownTools 文案、行信息补齐、截断指引、不可勾选行入批量、writeText 无 try/catch、注入豁免漏名字字段已修; 共享折叠键保留(已有悬停说明); 版本徽标「宿主待重启」假阳性登记 R17。needs_human 三项 grep 门槛(setMsg 声明先于 openPrompt / 无残留直调 setPromptBox / ctxMainAll·ctxBaseAll 在作用域内)全过。
+- 一轮多模型审查(内部多模型审查产物, 6 路 + 聚合): 无 P0; 两条 P1(无 clipboard API 路径的回退时序 / 冒号前缀被升格为来源)已修; P2 中 ownTools 文案、行信息补齐、截断指引、不可勾选行入批量、writeText 无 try/catch、注入豁免漏名字字段已修; 共享折叠键保留(已有悬停说明); 版本徽标「宿主待重启」假阳性登记 R17。needs_human 三项 grep 门槛(setMsg 声明先于 openPrompt / 无残留直调 setPromptBox / ctxMainAll·ctxBaseAll 在作用域内)全过。
 
 ### 发布
 - 纯 client 改动: 生产 symlink 指向 main 工作树, 合入后用户**刷新页面即生效**, 不需重启宿主。⚠ 面板版本徽标在用户下次重启前会显示「宿主 0.18.0 待重启」—— 这是既有判别逻辑(宿主版 ≠ 客户端版)在纯面板升版时的假阳性, 重启后消失(R17)。
@@ -491,7 +517,7 @@ getApp → dsh-cua select() (lib/index.js:1140-1160)
 
 ### 发布流程与回滚
 - client.js 经生产 symlink 刷新页面即生效; host.v2.mjs 需用户手动重启。两步 canary: ① 合入后用真实面板入口给专用角色写一条真实段规则 → 保存 → 派真实子代 → `explain_gate` + 子会话日志 + 台账 → 撤规则(宿主仍 0.17.0, 证「面板写 → 落盘 → 真实子代执法」); ② 用户重启后再跑一次完整 0.18.0 canary(加修复 ③④ 的断言)。tripwire = 存在式: 规则写入时刻(宿主 save 台账 / 文件 mtime)后, 目标角色子代 ≥1 且 `contextRule.sections≥1` 与 `context-filter` 都在, 对照角色 `sections=0`, 窗口内 fatal / gate-error(agentId 非空)= 0。
-- 回滚 = **同包回滚**(`git checkout <0.17.0 tag>` → `sync.ps1 -Only depth-tool-gate` → 重启); 代码回滚不还原配置: 0.18.0 面板写出的 `main_preset_extra_deny=[]` 在 0.17.0 宿主下次保存时被丢 ⇒ 已取消的共用加裁复活, 回滚后首次保存前用 `E:/dsh-sandbox/dtg-canary-config.cjs` 的快照逐键核对。
+- 回滚 = **同包回滚**(`git checkout <0.17.0 tag>` → `sync.ps1 -Only depth-tool-gate` → 重启); 代码回滚不还原配置: 0.18.0 面板写出的 `main_preset_extra_deny=[]` 在 0.17.0 宿主下次保存时被丢 ⇒ 已取消的共用加裁复活, 回滚后首次保存前用 `<local-path>` 的快照逐键核对。
 - 登记未修: R12(工具表勾选态不并入显式禁用, 显示层)、R13 一半(`main_preset_allow` 空数组保存仍丢, 决策 A 裁决保持现状)、R16(27 个老探针未设 `DSH_HOME` 污染生产台账, canary tripwire 须限定 agentId 非空)。
 
 ## v0.17.0 (2026-11-26) —— 上下文控制面（段 / 动态上下文 / agent 自有层工具）
@@ -631,7 +657,7 @@ getApp → dsh-cua select() (lib/index.js:1140-1160)
 - **实现**：新增 `ondemandGuardDecision`（只管 `mcp__` 名；deny 命中拒 / allow 面外拒 / 非 MCP 与无策略放行）与 `attachOndemandGuard`（在 agent scoped ctx 上调 `tools.guard()`，随 scope dispose 自动卸载）。四条路径同源接入：`gateMain` deny/allow、`gateComposed`、`gateAgent` 常规、`preset_deny` 早退分支；名单均为未过滤版，覆盖「裁剪时还没注册」的 on-demand 件。
 - **可观测**：裁剪台账新增 `ondemandGuard`，拒绝记 `ondemand-guard-denied`；`explain_gate` 新增 `guardBlocked` / `guardAllowed` / `guardPolicy` 独立维度，**可见但被拒不计入「裁 N 件」**。
 - **探针**：`probe-ondemand-guard.mjs` 35/0（真 `dsh-tools` + 真 `executeToolBatch` 管线 + 从磁盘源码真调生产判定函数 + 变异对照）；`probe-explain-render-full.mjs` 14/0（新增 guard 渲染三维断言）；全套 53 过 1 红，唯一红为 `probe-router-v145` ⑥a 既有基线（HEAD 导出副本同红）；`smoke-readme-facts` 143/0。
-- **真 on-demand 沙箱端到端**：真实 stdio MCP server（`echo_ok` / `secret_export`）+ `toolLoading:on-demand` + 真 `agents.create()`（不调 prompt）+ 真 `load_tools` + 真执行管线。证据：`deny=0 缺名=1`（restrict 没裁到）；加载后 `visible=true` 而 `restrictable=false`；名单内调用 `isError` 带 guard 理由，名单外真实执行；`explain_gate` 实报 ⛔/✔ 两维。结果 `E:/dsh-sandbox/r8-probe-out.txt` `ok=true`（2026-11-25 17:20 北京）。
+- **真 on-demand 沙箱端到端**：真实 stdio MCP server（`echo_ok` / `secret_export`）+ `toolLoading:on-demand` + 真 `agents.create()`（不调 prompt）+ 真 `load_tools` + 真执行管线。证据：`deny=0 缺名=1`（restrict 没裁到）；加载后 `visible=true` 而 `restrictable=false`；名单内调用 `isError` 带 guard 理由，名单外真实执行；`explain_gate` 实报 ⛔/✔ 两维。结果 `<local-path>` `ok=true`（2026-11-25 17:20 北京）。
 - **实现期回归与修复**：①`wanted` 块级 const 被块外引用导致 deny 模式 `ReferenceError`，提升为函数级 `let`；②两个面板探针的源码文本断言随声明形态放宽；③render 补丁一度吞掉 `const tail`，由 `probe-explain-render-full` 抓出并补回。最终全套回到上述基线。
 - **影响面与回滚**：`host.v2.mjs`、`scripts/probe-{ondemand-guard,explain-render-full,panel-v143,panel-v144}.mjs` 与同日文档；版本号保持 0.16.15。回滚：`git checkout <本条 commit>^ -- depth-tool-gate` → 重启。
 - **生产功能 canary 与正式重启（全过）**：①2026-11-25 17:39:56 北京，旧 pid 36980 热重载 dtg，晚于最终 `host.v2.mjs` mtime 与 commit 0b49911；`dispatch_composed` 实派 `dc-ad5728c4` 返回 OK，台账 `ondemandGuard:"allow"`。②用户于 **21:18:11 北京**自行重启，新 pid **8968**；goal 自动恢复。重启后 10 个 depth0 主会话裁剪记录**全部**带 `ondemandGuard:"deny"`（缺失 0，含本会话），`explain_gate` 无回归；composed 实派 `dc-5196f058` 返回 OK、`ondemandGuard:"allow"`。当前进程 `主会话裁剪异常` / `wanted is not defined` / `explainOndemandGuard 失败` / `ReferenceError` / 非 disposed `TypeError` 均为 0；safe-mode `l1`、`halted=null`、disabledRows 空。既有 `agent/disposed listener threw` 与其他插件告警不属本批。⇒ 既有会话统一重裁已确认，R8 收口。
@@ -672,11 +698,11 @@ agent 侧无法代发 npm）⇒ 推版本号前先问「这一版要不要发 np
 > host 改动 ⇒ 需重启 DSH 生效(dtg 为 symlink, 任何重启即加载最新源)；config(main_preset_allow[aigen-deep]) 下次裁剪即生效, 无需重启。
 
 ### 用户报告原文
-> 「我感觉还是有bug，这个会话文生图不起效，session-3ec6ec78-3db0-4bf2-aae1-370c95e7f1af，还是其派出的文生图不起效」
+> 「我感觉还是有bug，这个会话文生图不起效，session-<id>，还是其派出的文生图不起效」
 
 ### 根因（源码 + 落盘日志双证）
 - DSH 手选 preset 只 append `agent-preset/selected` 事件并更新 **Session projection**(registry:42 明示"读 projection 不读 header"), **不改 header.agentPreset** ⇒ header 冻结在创建值。
-- dtg 旧版只在 `agent/created` 裁剪, gateMain/explain_gate 读 header.agentPreset ⇒ 无切 preset 重裁监听 ⇒ 工具面与归因都停在创建 preset(实测 session-3ec6ec78: cordis-deep 创建后 5s 手选 aigen-deep, 生成四件仍被裁, explain_gate 归因 main_deny/cordis-deep)。
+- dtg 旧版只在 `agent/created` 裁剪, gateMain/explain_gate 读 header.agentPreset ⇒ 无切 preset 重裁监听 ⇒ 工具面与归因都停在创建 preset(实测 session-<id>: cordis-deep 创建后 5s 手选 aigen-deep, 生成四件仍被裁, explain_gate 归因 main_deny/cordis-deep)。
 - 图像六件在 main_deny + baseline_deny；aigen-deep 子代侧 preset_allow 已豁免(子代理可生图), 但**主会话侧无 main_preset_allow** ⇒ depth0/平级会话被 main_deny 裁。
 
 ### 改动
@@ -692,7 +718,7 @@ agent 侧无法代发 npm）⇒ 推版本号前先问「这一版要不要发 np
 
 ### 已知局限
 - DSH registry.select 在会话**首轮开始后锁定** preset 切换(agent-preset/locked) ⇒ 重裁只覆盖首轮前的手选(与报告场景一致)。
-- 已切过 preset 的旧会话(如 session-3ec6ec78)其切换事件早已 fired ⇒ 重启后需**重新选一次 aigen-deep** 触发重裁(或新建会话直接选 aigen-deep)。
+- 已切过 preset 的旧会话(如 session-<id>)其切换事件早已 fired ⇒ 重启后需**重新选一次 aigen-deep** 触发重裁(或新建会话直接选 aigen-deep)。
 
 ## v0.16.13 (2026-11-17) —— main_preset_allow 编辑器重work：生效面起点 + 跨开关记忆 + 清空从零
 
@@ -1100,7 +1126,7 @@ awesome PR 引用 ⇒ **不能原地改写它**（移动 tag = 破坏已发布�
 ### §③ `post-restart-verify` 的用法与归类
 
 ```bash
-cd D:/piworkspace/dsh-plugins/depth-tool-gate
+cd <local-path>
 node scripts/post-restart-verify.mjs          # 重启后验收(本地)
 node scripts/post-restart-verify.mjs --npm    # 追加 npm 上线检查 + G2 三方对账
 ```
@@ -1815,7 +1841,7 @@ cordis-sub)⇒ 新用户实际拿到 **3 个** preset, 仓库源码里的第 4 �
 ### ⑦ ★ MoA 三路盲审的发现与修复(发布前阻断批)
 
 盲审阵容: glm-flagship + kimi-flagship + minimax-flagship ⇒ 两路独立复现同一 P0
-(产物 `D:/piworkspace/moa-runs/dsh-20261115_053707`)。**P0 是本批自己引入的**。
+(产物为内部多模型审查运行目录)。**P0 是本批自己引入的**。
 
 **P0(阻断发布)：「📝 工具说明」页签 100% 崩溃。**
 两个行渲染器 `renderAnnotNeedRow` / `renderAnnotRow` 被定义在 `GatePanel` **之外**

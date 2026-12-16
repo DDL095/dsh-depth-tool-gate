@@ -17,6 +17,8 @@
  *   mcp-resource-servers          — MCP resource 服务器段(子代无 list_mcp_resources)
  *   mcp:research-tools            — MCP server 说明(面内无该 server 工具时纯噪声)
  *   context: skill-scout-hint     — [本机定制] skill 提示(子代理冒烟实测曾分神处理它)
+ *   computer-use:dsh-cua          — DSH 0.3.0-rc.2 CUA 转正后 ui-cua 行注册的全局段(~12.4KB/轮;
+ *                                   子代面内无 cua_run_code; cua-deep 域未挂本插件不受影响)
  * 保留(子代必需): context:file-reference(有 read 的面用 @ 路径)、approval/sandbox/
  *   working-directory 动态 context、persona/time-context 等行集自带段。
  *
@@ -34,6 +36,7 @@ const HIDE_SECTIONS = [
 	"restart-guard-discipline",    /* 本机定制: 出厂闭包无此段, 对 npm 用户无效 */
 	"mcp-resource-servers",
 	"mcp:research-tools",
+	"computer-use:dsh-cua",        /* rc.2 新增全局段(provenance_audit 2026-12-14 首启复核) */
 ];
 const HIDE_CONTEXTS = [
 	"app:web-surface",

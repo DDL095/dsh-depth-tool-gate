@@ -22,11 +22,13 @@
 
 DSH 的子代理默认继承主会话的**全部工具**与**全部全局引导**：一个"读三篇论文"的干活代理，照样握着文生图、插件管理、系统重启、定时任务这些它永远不会用的工具 —— 每件工具的 schema 都要在**每一轮**重新发送一遍。dsh-depth-tool-gate 按策略把这些裁掉，并留下可查的账。
 
-> **快速开始** —— 需 DSH ≥ 0.2.2-rc.1、Node ≥ 24.9.0。**推荐**：在有 `plugin_manager` 工具的 DSH 会话里执行 `plugin_manager(action="install_bundle", target="dsh-depth-tool-gate")` —— 一次调用同时完成「装包到当前 profile」与「登记 bundle」；读它返回的 `application` 字段：`applied` = 已生效；`restart-required` = 现在重启 DSH；其余 = 按其 `nextStep` 处理。没有 `plugin_manager`？用官方 CLI `dsh plugin --profile <name> add dsh-depth-tool-gate`；或手动：在 profile 目录执行 `npm i dsh-depth-tool-gate`，把 `"dsh-depth-tool-gate"` **追加**到 `dsh.profile.bundles`（只追加，不替换），然后重启 DSH。打开 **设置 → 子代理工具面**，让 agent 调一次 `explain_gate` 验证。完整步骤与前置条件见 [安装](#安装)。
+> **快速开始** —— 需 DSH `>=0.2.2-rc.1 <0.4.0-0`、Node ≥ 24.9.0。**推荐**：在有 `plugin_manager` 工具的 DSH 会话里执行 `plugin_manager(action="install_bundle", target="dsh-depth-tool-gate")` —— 一次调用同时完成「装包到当前 profile」与「登记 bundle」；读它返回的 `application` 字段：`applied` = 已生效；`restart-required` = 现在重启 DSH；其余 = 按其 `nextStep` 处理。没有 `plugin_manager`？用官方 CLI `dsh plugin --profile <name> add dsh-depth-tool-gate`；或手动：在 profile 目录执行 `npm i dsh-depth-tool-gate`，把 `"dsh-depth-tool-gate"` **追加**到 `dsh.profile.bundles`（只追加，不替换），然后重启 DSH。打开 **设置 → 子代理工具面**，让 agent 调一次 `explain_gate` 验证。完整步骤与前置条件见 [安装](#安装)。
 >
 > **新装用户注意：首次启动后，插件默认同时治理主会话与子代理** —— 主会话治理默认开启（首启落盘的默认配置不带 `main_gate` 键）。不想治理主会话时，在插件面板把 **主会话治理总开关** 选 **关** 并保存。**老用户升级零变化**：插件不改写已存在的配置，已有配置里的 `main_gate: false` 原样保留；配置里没有 `main_gate` 键时沿用旧行为（主会话照旧受治理）。
 
-**当前版本 v0.20.2** · English see [README.md](README.md) · 中文文档 `docs/*.md`
+**当前版本 v0.20.3** · English see [README.md](README.md) · 中文文档 `docs/*.md`
+
+> ⚠ **npm registry 的 `latest` 可能落后于本 README** —— 本 README 写的是源仓 0.20.3。若 `npm i` / `install_bundle` 装到旧版，请用 GitHub Release tarball `dsh-depth-tool-gate-0.20.3.tgz` 或源仓获取 0.20.3。
 
 ---
 
@@ -132,7 +134,7 @@ dispatch_composed({
 })
 ```
 
-子代出生就**只有**这个并集里的工具 —— 面外的一切（包括之后才出现的工具）对它不可见。配置里的 `capabilities` 一旦非空，就**整体替换**内置标签表。若某标签的 allow 名单里含 `dispatch_composed`，该子代还能**再派一级**；内置的 `reader-lead` 与 `literature-lead` 就是这样。**没有 `-lead` 后缀解析机制** —— "lead" 只是标签工具表的一个属性。
+子代创建时按 `capabilities`/`tools` 并集裁剪继承层，未知名会被丢弃。该机制不是执行沙箱：自有层工具不受 `restrict` 管辖（composed 子代另有 `ownAllow` 白名单守卫），组装异常按最小面收口，续派仅在派发后 60 秒内保持同一 allow（过期后工具面可能变化）。关键权限仍须由宿主审批、基线名单与上下文治理共同约束。配置里的 `capabilities` 一旦非空，就**整体替换**内置标签表。若某标签的 allow 名单里含 `dispatch_composed`，该子代还能**再派一级**；内置的 `reader-lead` 与 `literature-lead` 就是这样。**没有 `-lead` 后缀解析机制** —— "lead" 只是标签工具表的一个属性。
 
 **并行派单。** 传 `tasks[]` 可一次派出多个彼此独立的子代 —— 各自有自己的 prompt 与自己的工具面，互不等待：
 
@@ -162,7 +164,7 @@ preset 可以在内部注册同名的空段，遮蔽全局提示里的同名段 
 
 ### 7. 可视化面板（11 个 Tab）
 
-设置 → 子代理工具面。顶栏标题右侧有**版本徽标**（v0.16.8 起）：同时给出客户端版（面板 UI）与宿主版（裁剪/闸门/台账在跑的那份）；两者不一致时标出「宿主 x.y.z 待重启」——改了 client.js 刷新浏览器即生效，改了 host 侧必须重启 DSH。
+设置 → 子代理工具面。顶栏标题右侧有**版本徽标**（v0.16.8 起）：同时给出客户端版（面板 UI）与宿主版（裁剪/闸门/台账在跑的那份）；「宿主待重启」判据是宿主侧代码指纹 `code_stale`（盘上代码比运行中的新）＋ 面板所需宿主接口能力位 `client_apis` 缺失（两个正交条件，见 docs/release-state-machine.md §4）；版本号只作展示、不参与判据。改 client.js 刷新浏览器即生效；host 侧代码变了（指纹变）才提示重启 DSH。
 
 | Tab | 作用 |
 |---|---|
@@ -207,7 +209,7 @@ preset 可以在内部注册同名的空段，遮蔽全局提示里的同名段 
 | **存储层留全** | 台账保存**完整**说明，不截断；短摘要只在**面板显示层**派生，且**不回写**台账 |
 | **人工优先** | 面板里人工补写的说明**永不被自动初标覆盖**；清空则回落自动 |
 | **质量闸** | 非空 / ≥12 字节 / **相对工具名有信息增益**（说明里含有工具名之外的实词）⇒ 不达闸的进「待标注」队列 |
-| **模型侧查询** | `describe_tools` 按需返回**完整**说明 —— `names` 问指定工具，`keyword` 按用途找工具，都不给则列当前可见面。**不进系统提示** ⇒ 不用时零成本 |
+| **模型侧查询** | `describe_tools` 按需返回**完整**说明 —— `names` 问指定工具，`keyword` 按用途找工具，都不给则列全库说明（每件带 visible 标注是否在当前工具面内）。**不进系统提示** ⇒ 不用时零成本 |
 
 > **为什么留全不截短**：把说明截成「名称配词」恰好毁掉区分工具的那个维度 ——
 > 真实会话实测：98 件里 93 件被截断、累计丢 31,297 字节，丢掉的正是各说明的**区分部分**。
@@ -248,8 +250,8 @@ router 面背 **21,029 字节**且只知道 19 个工具**名字** —— 对这
 | 动态上下文（每步重渲染） | `skill-supply-update-notice` | `context:skill-supply-update-notice` | 直接过滤；标了 `required` 的不裁并告警 |
 | agent 自有层工具 | `cua_run_code`（注册在 agent 自己的作用域，`restrict` 豁免且点名即抛错） | 直接写工具名 `cua_run_code` | 定义不下发给模型 + 调用被 guard 拒 |
 
-- **不新增配置键**：前缀条目写进现有五张名单（`main_deny` 管主会话、`baseline_deny` 管全部子代理、`*_extra_deny` / `preset_rules.deny` 按角色）。面板「全局工具面 → 上下文治理」按字节列出运行时观测到的段 / 上下文 / 自有层工具，主会话与子代理两层勾选。**v0.18.0 —— 像工具一样按角色差异化：** 两个角色页（子代理角色在「子代理按角色」，主会话角色在「主会话与访问」）各有一张「上下文治理(本角色)」表，勾选语义与工具表相同 —— 勾选写进该角色现有的名单（子代理侧 `preset_extra_deny` / `preset_allow` / `preset_rules.deny`；主会话侧 `main_preset_extra_deny`，该角色启用正面清单时只认 `preset_rules.deny`）；全局治理区每行标「角色例外」（最终状态与全局不同的角色）。宿主本来就是拿该角色的整份负面名单派生上下文规则的，本版宿主只有五处改动：①角色名单里手写成非数组的值此前会让子代裁剪抛错并整段放空（底线一起失效，只留一条 `gate-error` 台账），现在按空名单处理；②保存时保留显式的 `main_preset_extra_deny[角色] = []`（此前被丢弃，宿主重新回落共用名单，刚取消的条目会复活）；`main_preset_allow` 的空数组仍丢弃 —— 面板对它按**保存后语义**当作「未配置」（草稿期清空有单独警示；宿主运行时若手写成 `[]` 则按「裁掉全部」执法）；③keep-only 正面清单为空、或清单里的工具此刻都没注册时，宿主此前**一件不裁**（继承层全可见 = fail-open，与「名单即全部」相反），现在照常 `restrict`（可裁集全裁，与组装面同义；探针 W6 + 沙箱 A8 实测），并在全裁时告警 + 记台账 `keep-only-empty`；④`preset_rules[角色]` 的 `deny` / `exempt` 写成 `null` 时，运行时与保存侧都当「未给」（此前运行时判非法、保存后又被悄悄修正）；⑤豁免集的减法按宿主裸名口径（手写带空白的 `section:x ` 此前放行落空，面板显示放行而宿主照裁）；全裁态另有告警 + 台账（并入③）。一条有意的保护，角色表与工具表同一套：同名主会话角色未显式配置正面清单时，`preset_allow[角色]` 同时是它的 keep-only 清单 —— 新建或删空该键的勾选先弹确认（文案写明会翻转什么；**整组开关按整组写后效果预判**，不逐成员判），只在键内增删工具名的勾选带「⚠跨层」徽标直接执行，只动带前缀条目的勾选不标不拦（主会话忽略它们）；加裁经回落会作用于同名主会话角色的行同样带「⚠跨层」并写明去向。会静默改变另一层的操作同样被锁定并说明（两层共用的显式禁用通道在每行标注）；宿主低于 0.18.0 时，「取消最后一条专属加裁而共用名单非空」也被锁定，因为旧宿主保存时会丢弃空专属键。每一行显示的都是宿主实际执法的状态 —— 由一个把面板与真宿主模块并排跑 29 组配置（含带空白的前缀条目、`null` 字段、非数组底线）、再过保存往返与 writer 端到端的差分探针验证（见 `docs/context-gate-v0.18.0.md`）。
-- **v0.18.1 —— 折叠、分组、智能询问、即复制（只改面板，宿主不动）：** 两个角色页的「上下文治理(本角色)」块改为可折叠（默认收起，标题行常显计数）；全局区与角色页里的四张表（段 / 动态上下文 / 自有层工具 / 保护集）各自可独立折叠，折叠态跨页共享。表内按名字的**冒号前缀**分组（`tool:`、`mcp:`、`ui:`、`harness:` …，无前缀的排最后）；前缀是**语义类别而不是注入者** —— 面板如实这样写，不猜来源。每行有 🔍，每个分组与每张表有 🤖（每批 ≤ 8 条，整表取字节 Top 8；宿主不会裁的行不进批量）。点击即生成一段自包含的**裁决提示词** —— 面板已知信息（字节、观测次数、首见/最近、出现于哪些 agent、两层或本角色的当前状态与原因、耦合标记）、裁决通道（全局 `baseline_deny|main_deny|both|keep`，按角色 `deny|keep`）与回面板哪里勾选 —— 并**立即复制到剪贴板**（弹层仍显示；剪贴板不可用时自动全选弹层，按 Ctrl+C）。提示词里的硬规则：没读过正文不转述；只凭名字 + 字节的建议置信度 ≤ 0.4 并在机读的 `VERDICT … | 依据:` 槽位标「推断」；provenance 不可用就写 `need-info`。工具侧所有 🔍 / 🤖 按钮同样点击即复制。规格与一轮审查处置见 `docs/context-gate-v0.18.1.md`。
+- **不新增配置键**：前缀条目写进现有五张名单（`main_deny` 管主会话、`baseline_deny` 管全部子代理、`*_extra_deny` / `preset_rules.deny` 按角色）。面板「全局工具面 → 上下文治理」按字节列出运行时观测到的段 / 上下文 / 自有层工具，主会话与子代理两层勾选。**v0.18.0 —— 像工具一样按角色差异化：** 两个角色页（子代理角色在「子代理按角色」，主会话角色在「主会话与访问」）各有一张「上下文治理(本角色)」表，勾选语义与工具表相同 —— 勾选写进该角色现有的名单（子代理侧 `preset_extra_deny` / `preset_allow` / `preset_rules.deny`；主会话侧 `main_preset_extra_deny`，该角色启用正面清单时只认 `preset_rules.deny`）；全局治理区每行标「角色例外」（最终状态与全局不同的角色）。宿主本来就是拿该角色的整份负面名单派生上下文规则的，本版宿主只有五处改动：①角色名单里手写成非数组的值此前会让子代裁剪抛错并整段放空（底线一起失效，只留一条 `gate-error` 台账），现在按空名单处理；②保存时保留显式的 `main_preset_extra_deny[角色] = []`（此前被丢弃，宿主重新回落共用名单，刚取消的条目会复活）；`main_preset_allow` 的空数组仍丢弃 —— 面板对它按**保存后语义**当作「未配置」（草稿期清空有单独警示；宿主运行时若手写成 `[]` 则按「裁掉全部」执法）；③keep-only 正面清单为空、或清单里的工具此刻都没注册时，宿主此前**一件不裁**（继承层全可见 = fail-open，与「名单即全部」相反），现在照常 `restrict`（可裁集全裁，与组装面同义；探针 W6 + 沙箱 A8 实测），并在全裁时告警 + 记台账 `keep-only-empty`；④`preset_rules[角色]` 的 `deny` / `exempt` 写成 `null` 时，运行时与保存侧都当「未给」（此前运行时判非法、保存后又被悄悄修正）；⑤豁免集的减法按宿主裸名口径（手写带空白的 `section:x ` 此前放行落空，面板显示放行而宿主照裁）；全裁态另有告警 + 台账（并入③）。一条有意的保护，角色表与工具表同一套：同名主会话角色未显式配置正面清单时，`preset_allow[角色]` 同时是它的 keep-only 清单 —— 新建或删空该键的勾选先弹确认（文案写明会翻转什么；**整组开关按整组写后效果预判**，不逐成员判），只在键内增删工具名的勾选带「⚠跨层」徽标直接执行，只动带前缀条目的勾选不标不拦（主会话忽略它们）；加裁经回落会作用于同名主会话角色的行同样带「⚠跨层」并写明去向。会静默改变另一层的操作同样被锁定并说明（两层共用的显式禁用通道在每行标注）；宿主低于 0.18.0 时，「取消最后一条专属加裁而共用名单非空」也被锁定，因为旧宿主保存时会丢弃空专属键。每一行显示的都是宿主实际执法的状态 —— 由一个把面板与真宿主模块并排跑 29 组配置（含带空白的前缀条目、`null` 字段、非数组底线）、再过保存往返与 writer 端到端的差分探针验证（见 `docs/context-adjudication-guide.md`）。
+- **v0.18.1 —— 折叠、分组、智能询问、即复制（只改面板，宿主不动）：** 两个角色页的「上下文治理(本角色)」块改为可折叠（默认收起，标题行常显计数）；全局区与角色页里的四张表（段 / 动态上下文 / 自有层工具 / 保护集）各自可独立折叠，折叠态跨页共享。表内按名字的**冒号前缀**分组（`tool:`、`mcp:`、`ui:`、`harness:` …，无前缀的排最后）；前缀是**语义类别而不是注入者** —— 面板如实这样写，不猜来源。每行有 🔍，每个分组与每张表有 🤖（每批 ≤ 8 条，整表取字节 Top 8；宿主不会裁的行不进批量）。点击即生成一段自包含的**裁决提示词** —— 面板已知信息（字节、观测次数、首见/最近、出现于哪些 agent、两层或本角色的当前状态与原因、耦合标记）、裁决通道（全局 `baseline_deny|main_deny|both|keep`，按角色 `deny|keep`）与回面板哪里勾选 —— 并**立即复制到剪贴板**（弹层仍显示；剪贴板不可用时自动全选弹层，按 Ctrl+C）。提示词里的硬规则：没读过正文不转述；只凭名字 + 字节的建议置信度 ≤ 0.4 并在机读的 `VERDICT … | 依据:` 槽位标「推断」；provenance 不可用就写 `need-info`。工具侧所有 🔍 / 🤖 按钮同样点击即复制。规格与一轮审查处置见 `docs/context-adjudication-guide.md`。
 - **v0.18.6 —— 修子代面归因误判：** 「不在角色豁免集内」（原写「不在正面清单」）那一档对**任何**不可见件都成立，且**排在 `host-restrict` 兜底档之前** ⇒ 宿主裁的件（非 dtg 所为）一律被记到 dtg 头上。生产实测（真 cua-deep 域会话）：`timeline_tree/tasks/pull/read/reply` 不可见且归因落在该档，但 dtg 的四张名单（baseline_deny / preset_extra_deny / pending / preset_rules.deny）**一件都没裁它们** —— 真正裁的是**宿主 `dsh-timeline`**（`tools.restrict({ deny: planningTools })`，让位给 `timeline_*`）。该档现在只对 **dtg 自己裁的件**（落在 `dtgOwnCut` 里）成立，其余落到 `host-restrict`。文案一并更正：子代侧 `preset_allow` 的真实语义是**豁免**（`deny = (base ∪ pending ∪ extra) ∖ allow` 里的减法），不是正面清单 ⇒ 「正面清单」→「豁免集」。新增探针 `scripts/probe-subagent-attr.mjs`（18/0：静态判据 + 变异通道 + 抽真源码求值五个场景）；既有 `probe-explain-preset-attr.mjs`（从真宿主源码抽链）适配新判据并补反向断言（13/0）。宿主只改归因链与文案，**裁剪执法行为不变**；client 仅版本常量。
 - **v0.18.4 —— `explain_gate` 补 `host-restrict` 归因档：** 本机已注册、却在本会话不可见的工具，此前一律报 `dtg-unknown`（= 报告缺失，文档口径视为缺陷信号），现在报 `host-restrict(宿主/上游插件裁剪·非 dtg 通道)` —— 这次裁剪来自宿主或上游插件，不是 dtg。生产实测样例：`todo_write` 被宿主 `dsh-timeline` 用 `tools.restrict({ deny: ['todo_write'] })` 遮蔽，让位给 `timeline_*`。**v0.18.5 修正了判据**：初版取宿主*全局*视角 `view(undefined).knownNames`，但 `todo_write` 注册在**祖先 scope 层**（宿主 `tool-todo` 是 preset 级插件），全局视角里没有它 ⇒ 该档永不触发，生产 canary 实测红。判据改为「**不是 dtg 裁的**」：宿主按执法分支复算 dtg 自己裁掉的集合（`dtgOwnCut`），只把落在该集合**之外**却仍不可见的件报 `host-restrict`；同时修两处口径（角色加裁按宿主回落口径取值；keep-only 模式不再报 `main_deny`——该模式下 main_deny 并不叠加）。新增探针 `scripts/probe-host-restrict-scope.mjs`（真 ToolsService + 生产同形的祖先 scope 拓扑 + 变异通道自证）。宿主只改归因链，裁剪执法行为不变；client 仅版本常量。
 - **v0.18.2 —— `docs` 标签、裁决向导、治理流程图：** ① 新增内置能力标签 `docs`：文档子代理的最小面 —— `read` / `write` / `edit` + `glob` / `grep` + `shell`（含 draw.io CLI 导出）+ `read_image`（看图自检导出结果），另带 `working_directory`、`todo_write`、`describe_tools`、`explain_gate`；**不含派单权**。⚠ 面含 `shell`（可执行任意命令）与 `write` / `edit`（可写任意路径）—— **不是只读面**；keep-only 只裁「哪些工具可见」，不提供执行边界。另外：**allow 载荷件数 ≠ 实际可见件数**，两者不是包含关系 —— 清单里某件工具本机无定义时会被**丢弃**（composed 补挂日志：「弃(面外)」），而注册在 agent 自有层的工具（如 `cua_run_code`）**不在清单里也裁不掉**、会泄漏可见。生产实测（allow 载荷 10 件）：可见 10 件 = 9 件清单内 + 1 件自有层泄漏，清单里的 `todo_write` 因本机无定义而不可见。它只是内置表里的一个普通条目：配置里已定义 `capabilities` 的部署会整体覆盖内置表，需自行补 `docs`。② `docs/context-adjudication-guide.md`：拿到面板刚复制的裁决提示词之后怎么做 —— 七步闭环（读提示词 → `provenance_audit` → 找到并读注入源正文 → 四问 → 逐条给四槽位的 `VERDICT` → 回面板 / 名单通道 → **用户确认后**才写 → `explain_gate` 验证）。**agent 只给建议清单，不替用户改运行位配置。**③ `docs/context-gate-flow(.zh).svg`：上下文治理流程图（治理对象三类 → 名单通道 → 执法 → 面板解读即复制闭环 → 观测验证），附 draw.io 源文件与 PNG 导出。④ 路线图修订：起跑线定位声明、R9 标注已验范围、新增 R18（极简分工子代理）。另在 [agent-faq](docs/agent-faq.md) 增 Q9（上下文治理怎么管）。宿主只改两张常量表（标签表 + 语义表），执法行为不变；client 仅版本常量。
@@ -258,7 +260,7 @@ router 面背 **21,029 字节**且只知道 19 个工具**名字** —— 对这
 - **省字节发生在新建的 agent / 会话**（子代理每次都是新建，正是主战场）：对已经提交过该段的存量会话，原文仍在历史里，作废只撤销其效力，字节要到压缩重建后才真正降下来。
 - 守卫：核心保护集（`harness:identity` / `deployment:persona-*` / `working-directory:current` / `approval:policy` / `sandbox:policy` / `subagent:identity`）任何名单都裁不了（面板保存拒绝 + 台账）；`mcp__` 件仍走原通道；规则对**之后创建/恢复**的 agent 生效（已有会话在下次恢复时生效）。
 - 自有层工具治理靠包装宿主的 `ToolsService.prototype.definitions`（只影响发给模型的定义，不碰执行路径）—— 这是对官方服务打补丁，启动自检不过就**降级**（DEGRADED + fatal 台账 + 面板降级条；段/上下文过滤不受影响），绝不静默失效。若包装正被**另一个存活实例**持有（同时加载了两个实例），本实例**让渡**而不争抢：只记一条 warn 级台账（`context-gate-held`，按原因去重）、不写 DEGRADED 文件，面板如实说明（`wrapKind: "held"` —— 定义隐藏由对方实例负责，调用仍被 guard 拒；对方卸载后自动接管）。
-- **已知未验证 —— 依赖之前请先读**：真实子代理（depth > 0）的段作废目前由源码级探针 + 沙箱真实宿主的主会话实跑覆盖，还没有用真实子代理实跑过；与 `prompt-slim` 并存、压缩重建路径、提示缓存表现均未实测。不重启进程而禁用再启用插件时，已存活的 agent 在下一次 `agent/created` 之前不受治理（上下文规则与工具裁剪都一样，这是既有行为）；生产的常规路径是进程重启，会话恢复时重新物化，不受影响。另外，作废是**软撤回**：对尚未提交过该段的会话是整段硬移除，对已有历史则是靠模型遵守的一句声明 —— 不是把历史里已有的文字硬删掉。
+- **已知未验证 —— 依赖之前请先读**：真实子代理（depth > 0）的段作废目前由源码级探针 + 沙箱真实宿主的主会话实跑覆盖，还没有用真实子代理实跑过；与 `prompt-slim` 并存、压缩重建路径、提示缓存表现均未实测。不重启进程而禁用再启用插件时：**工具裁剪（restrict / guard）**挂在 agent 作用域上，重载不影响、不重挂，已存活 agent 要等下一次 `agent/created` 才恢复（既有行为）；**上下文规则**（段作废 / 自有层规则 / 补挂豁免）则由新实例按登记的原始入参重算（台账 `context-rule-regate`，重载自愈，不读新配置）；生产的常规路径是进程重启，会话恢复时重新物化，不受影响。另外，作废是**软撤回**：对尚未提交过该段的会话是整段硬移除，对已有历史则是靠模型遵守的一句声明 —— 不是把历史里已有的文字硬删掉。
 
 ---
 
@@ -296,7 +298,7 @@ npm i dsh-depth-tool-gate
 ```jsonc
 {
   "dependencies": {
-    "dsh-depth-tool-gate": "^0.20.2"
+    "dsh-depth-tool-gate": "^0.20.3"
   },
   "dsh": {
     "profile": {
@@ -347,7 +349,7 @@ npm i dsh-depth-tool-gate
 
 ### 前置条件
 
-- **DSH ≥ 0.2.2-rc.1**（依赖宿主四条内部语义：`tools.restrict()` / `tools.view()` 存在且对未知名 fail-loud——0.2.3-alpha.3 起宿主原生 `tools.view()` 已移除，由插件启动时装的等价兼容 view 提供、语义同款，见 [docs/compatibility.md](docs/compatibility.md)；`view()` 收 scope key、own 层豁免 restrictions、限制取交集；另用 `createScope()`，只传 ctx 与 key 两个参数）
+- **DSH `>=0.2.2-rc.1 <0.4.0-0`**（依赖宿主四条内部语义：`tools.restrict()` / `tools.view()` 存在且对未知名 fail-loud——0.2.3-alpha.3 起宿主原生 `tools.view()` 已移除，由插件启动时装的等价兼容 view 提供、语义同款，见 [docs/compatibility.md](docs/compatibility.md)；`view()` 收 scope key、own 层豁免 restrictions、限制取交集；另用 `createScope()`，只传 ctx 与 key 两个参数）
 - **版本闸（`engines.dsh`）**——manifest 声明 `"dsh": ">=0.2.2-rc.1 <0.4.0-0"`（上界 v0.20.2 放宽；0.16.15 之后首版原为 `<0.3.0-0`）：DSH 在 0.3.x 线内升级（含 prerelease）闸放行（0.3.0-rc.1 已生产实测）；跨入 0.4.x 在安装/boot 时 fail-loud 拦截，须插件复核并发新版（或授予精确版本豁免）。闸语义、兼容矩阵与升级纪律见 [docs/compatibility.md](docs/compatibility.md)。
 - **Node ≥ 24.9.0**（与宿主一致）
 - 两个 peer 包由宿主提供（`@deepseek-ai/dsh-scope`、`@deepseek-ai/dsh-typert-protocol`）。它们声明为 optional peer；**自 v0.14.0 起插件改为运行时解析而非静态 import** —— 经 `profileContext.installAnchor` 向宿主要它自己那一份，保证插件侧与宿主侧是**同一实例**（两份实例会让 `dsh-scope` 拿到两个不同的 scope 标签，静默破坏 `tools.restrict()`）。**无需自行安装**。若确实拿不到宿主那份，插件不会假装自己在治理：日志记 `peer-missing`、面板标注降级并给出原因、台账留痕。
@@ -458,6 +460,9 @@ npm i dsh-depth-tool-gate
 | [配置修订规范](docs/config-revision-guide.md) | **改配置走这份** —— 两级保护（自身工具硬保护 / 官方核心工具软保护）、配置键速查、agent 修订流程（`preview_gate` 仿真 → `config-revise.mjs` 写入 → 验证 → 回滚）、新工具的按作用域裁决（`config-revise.mjs rule`）、面板保存留痕、独立审查方式 |
 | [发布状态机](docs/release-state-machine.md) | **改哪层、多久生效、怎么判定** —— client / host / 配置三层的生效动作与验证、能力位徽标、发布链 |
 | [上下文治理裁决向导](docs/context-adjudication-guide.md) | **拿到面板解读提示词后**：怎么查证、四问、给 `VERDICT`、回写与验证 —— 七步闭环 |
+| [上下文治理 v0.17.0 规格](docs/context-gate-v0.17.0.md) | 上下文控制面：治理对象、前缀命名空间、执法形态、保护集 |
+| [上下文治理 v0.18.0 规格](docs/context-gate-v0.18.0.md) | 按角色差异化：通道公式、面板交互、空数组语义 |
+| [上下文治理 v0.18.1 规格](docs/context-gate-v0.18.1.md) | 折叠 / 分组 / 解读即复制：面板改动与审查处置 |
 | [兼容矩阵](docs/compatibility.md) | **适配哪些 DSH 版本** —— engines.dsh 闸语义、实测版本矩阵、升级纪律与豁免通道 |
 | [排障](docs/troubleshooting.md) | 先列静默降级类问题：查什么、按什么顺序查 |
 | [台账结构](docs/audit-schema.md) | 台账与 lock 文件的每个字段 |
