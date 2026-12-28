@@ -22,13 +22,13 @@
 
 DSH 的子代理默认继承主会话的**全部工具**与**全部全局引导**：一个"读三篇论文"的干活代理，照样握着文生图、插件管理、系统重启、定时任务这些它永远不会用的工具 —— 每件工具的 schema 都要在**每一轮**重新发送一遍。dsh-depth-tool-gate 按策略把这些裁掉，并留下可查的账。
 
-> **快速开始** —— 需 DSH `>=0.2.2-rc.1 <0.4.0-0`、Node ≥ 24.9.0。**推荐**：在有 `plugin_manager` 工具的 DSH 会话里执行 `plugin_manager(action="install_bundle", target="dsh-depth-tool-gate")` —— 一次调用同时完成「装包到当前 profile」与「登记 bundle」；读它返回的 `application` 字段：`applied` = 已生效；`restart-required` = 现在重启 DSH；其余 = 按其 `nextStep` 处理。没有 `plugin_manager`？用官方 CLI `dsh plugin --profile <name> add dsh-depth-tool-gate`；或手动：在 profile 目录执行 `npm i dsh-depth-tool-gate`，把 `"dsh-depth-tool-gate"` **追加**到 `dsh.profile.bundles`（只追加，不替换），然后重启 DSH。打开 **设置 → 子代理工具面**，让 agent 调一次 `explain_gate` 验证。完整步骤与前置条件见 [安装](#安装)。
+> **快速开始** —— 需 DSH `>=0.2.2-rc.1 <0.5.0-0`、Node ≥ 24.9.0。**推荐**：在有 `plugin_manager` 工具的 DSH 会话里执行 `plugin_manager(action="install_bundle", target="dsh-depth-tool-gate")` —— 一次调用同时完成「装包到当前 profile」与「登记 bundle」；读它返回的 `application` 字段：`applied` = 已生效；`restart-required` = 现在重启 DSH；其余 = 按其 `nextStep` 处理。没有 `plugin_manager`？用官方 CLI `dsh plugin --profile <name> add dsh-depth-tool-gate`；或手动：在 profile 目录执行 `npm i dsh-depth-tool-gate`，把 `"dsh-depth-tool-gate"` **追加**到 `dsh.profile.bundles`（只追加，不替换），然后重启 DSH。打开 **设置 → 子代理工具面**，让 agent 调一次 `explain_gate` 验证。完整步骤与前置条件见 [安装](#安装)。
 >
 > **新装用户注意：首次启动后，插件默认同时治理主会话与子代理** —— 主会话治理默认开启（首启落盘的默认配置不带 `main_gate` 键）。不想治理主会话时，在插件面板把 **主会话治理总开关** 选 **关** 并保存。**老用户升级零变化**：插件不改写已存在的配置，已有配置里的 `main_gate: false` 原样保留；配置里没有 `main_gate` 键时沿用旧行为（主会话照旧受治理）。
 
-**当前版本 v0.20.3** · English see [README.md](README.md) · 中文文档 `docs/*.md`
+**当前版本 v0.21.0** · English see [README.md](README.md) · 中文文档 `docs/*.md`
 
-> ⚠ **npm registry 的 `latest` 可能落后于本 README** —— 本 README 写的是源仓 0.20.3。若 `npm i` / `install_bundle` 装到旧版，请用 GitHub Release tarball `dsh-depth-tool-gate-0.20.3.tgz` 或源仓获取 0.20.3。
+> ⚠ **npm registry 的 `latest` 可能落后于本 README** —— 本 README 写的是源仓 0.21.0。若 `npm i` / `install_bundle` 装到旧版，请用 GitHub Release tarball `dsh-depth-tool-gate-0.21.0.tgz` 或源仓获取 0.21.0。
 
 ---
 
@@ -298,7 +298,7 @@ npm i dsh-depth-tool-gate
 ```jsonc
 {
   "dependencies": {
-    "dsh-depth-tool-gate": "^0.20.3"
+    "dsh-depth-tool-gate": "^0.21.0"
   },
   "dsh": {
     "profile": {
@@ -349,8 +349,8 @@ npm i dsh-depth-tool-gate
 
 ### 前置条件
 
-- **DSH `>=0.2.2-rc.1 <0.4.0-0`**（依赖宿主四条内部语义：`tools.restrict()` / `tools.view()` 存在且对未知名 fail-loud——0.2.3-alpha.3 起宿主原生 `tools.view()` 已移除，由插件启动时装的等价兼容 view 提供、语义同款，见 [docs/compatibility.md](docs/compatibility.md)；`view()` 收 scope key、own 层豁免 restrictions、限制取交集；另用 `createScope()`，只传 ctx 与 key 两个参数）
-- **版本闸（`engines.dsh`）**——manifest 声明 `"dsh": ">=0.2.2-rc.1 <0.4.0-0"`（上界 v0.20.2 放宽；0.16.15 之后首版原为 `<0.3.0-0`）：DSH 在 0.3.x 线内升级（含 prerelease）闸放行（0.3.0-rc.1 已生产实测）；跨入 0.4.x 在安装/boot 时 fail-loud 拦截，须插件复核并发新版（或授予精确版本豁免）。闸语义、兼容矩阵与升级纪律见 [docs/compatibility.md](docs/compatibility.md)。
+- **DSH `>=0.2.2-rc.1 <0.5.0-0`**（依赖宿主四条内部语义：`tools.restrict()` / `tools.view()` 存在且对未知名 fail-loud——0.2.3-alpha.3 起宿主原生 `tools.view()` 已移除，由插件启动时装的等价兼容 view 提供、语义同款，见 [docs/compatibility.md](docs/compatibility.md)；`view()` 收 scope key、own 层豁免 restrictions、限制取交集；另用 `createScope()`，只传 ctx 与 key 两个参数）
+- **版本闸（`engines.dsh`）**——manifest 声明 `"dsh": ">=0.2.2-rc.1 <0.5.0-0"`（上界 v0.21.0 放宽至 `<0.5.0-0`，v0.20.2 曾放宽至 `<0.4.0-0`；0.16.15 之后首版原为 `<0.3.0-0`）：DSH 在 0.3.x / 0.4.x 线内升级（含 prerelease）闸放行（0.3.0-rc.1 / 0.4.0-rc.1 已生产实测）；跨入 0.5.x 在安装/boot 时 fail-loud 拦截，须插件复核并发新版（或授予精确版本豁免）。闸语义、兼容矩阵与升级纪律见 [docs/compatibility.md](docs/compatibility.md)。
 - **Node ≥ 24.9.0**（与宿主一致）
 - 两个 peer 包由宿主提供（`@deepseek-ai/dsh-scope`、`@deepseek-ai/dsh-typert-protocol`）。它们声明为 optional peer；**自 v0.14.0 起插件改为运行时解析而非静态 import** —— 经 `profileContext.installAnchor` 向宿主要它自己那一份，保证插件侧与宿主侧是**同一实例**（两份实例会让 `dsh-scope` 拿到两个不同的 scope 标签，静默破坏 `tools.restrict()`）。**无需自行安装**。若确实拿不到宿主那份，插件不会假装自己在治理：日志记 `peer-missing`、面板标注降级并给出原因、台账留痕。
 
@@ -408,6 +408,7 @@ npm i dsh-depth-tool-gate
 - `baseline_deny` 底线上的名字不能组装进来：同样直接失败（见规范文档）。
 - **未知**能力标签是**直接失败**：派单被拒并给出 `未知能力标签: <tag>` 与可用标签清单，不会静默回落。
 - `tool_text_override` 缺省 / 空对象 / 仅 `_note` = 完全不介入；按工具名整段替换发给模型的 description 文本（结构字段一律忽略并告警），只对之后创建的 agent 生效。字段规则、撰写规则与复核档位见 [docs/tool-text-override.md](docs/tool-text-override.md)；面板对该键只读，修订走《配置修订规范》。
+- `mcp_policy` 缺省 / 两个数组都空 = 完全不介入（零行为变化）。它是**全局硬策略**：按 server（`deny_servers`）或按单件（`deny_tools`）把 MCP 工具从**模型面**与**执行面**同时摘掉，**不受 preset 豁免集放行**；`hide_catalog` 连带作废 on-demand 目录段 `mcp:<server>:tools`。它补的是「`restrict` 裁不到**自有层**（on-demand 加载进来的件）」这个宿主缺口 —— 匹配分展开腿与前缀腿两腿，规则、验收判据与回滚见 [docs/tools-guard.md](docs/tools-guard.md)。
 
 配套文件，都在 `$DSH_HOME` 下：
 
@@ -468,6 +469,7 @@ npm i dsh-depth-tool-gate
 | [台账结构](docs/audit-schema.md) | 台账与 lock 文件的每个字段 |
 | [工具注解](docs/tool-annotations.md) | 每件被治理的工具是什么、为何被治理 |
 | [工具文案覆盖](docs/tool-text-override.md) | **替换工具说明 / 参数说明文本**（配置键 `tool_text_override`）：表结构、撰写规则、agent 操作流程、复核规则、已知限制 —— 对应的面板页签只读 |
+| [统一 MCP 工具策略](docs/tools-guard.md) | **MCP 工具的全局硬策略**（配置键 `mcp_policy`）：两腿匹配、模型面隐藏与执行面拒调、公共 API、验收判据与回滚 |
 | [preset 策略](docs/preset-policy.md) | 双清单治理模型与各 preset 配置键 |
 | [路线图](docs/roadmap.md) | **尚未实现**的条目 —— 每条附实测依据与动哪里 |
 | [变更日志](versions.md) | 发布历史 |

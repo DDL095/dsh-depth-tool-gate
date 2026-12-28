@@ -10,7 +10,8 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 
 | 版本 | npm | GitHub Release | 说明 |
 |---|---|---|---|
-| **0.20.3** (2026-12-16) | **待发**（用户手动发布; 核对命令 `node scripts/release-reconcile.mjs 0.20.3`） | 未建 | 第二轮审查修复 W1–W6+f9（见下节） |
+| **0.21.0** (2026-12-28) | **待发**（用户手动发布; 核对命令 `node scripts/release-reconcile.mjs 0.21.0`） | 未建 | DSH 0.4.0-rc.1 适配：统一 MCP 工具策略层（tools.guard）+ 版本闸 <0.5.0-0（见下节） |
+| **0.20.3** (2026-12-16) | **已发** | 已建（tag v0.20.3） | 第二轮审查修复 W1–W6+f9（见下节） |
 | **0.20.2+未发布修复** (2026-12-15) | **不发**（已并入 0.20.3） | 未建 | **deny guard 补拒晚注册自有层工具**: MCP resource 等共享工具可在 `agent/created` 后才注册进 caller 自有层，出生时的 `restrict` 不裁自有层；现 deny 模式对最终负面名单内、且本次调用已解析到定义的非 MCP 工具统一拒调，allow 模式不变。新增 F2 真宿主回归与 M53 变异通道；`probe-context-gate.mjs` 289/0。★ host 改动需重启；详情见下方专节 |
 | **0.20.2** (2026-12-13; 2026-12-14 收尾对账) | **不发**（用户裁定 2026-12-16：旧版不发，内容已被 0.20.3 覆盖） | 已建（2026-12-14; tag `v0.20.2`） | **engines.dsh 上界放宽 `<0.3.0-0`→`<0.4.0-0`**: DSH 0.3.0-rc.1 升级兼容(与 moa-native 同款), 放宽后 rc.1 自然过 boot 闸无需版本豁免; 无功能改动。★ 需重启; 详情见升级卷宗 0.3.0-rc.1-20261213。**2026-12-14 收尾对账**（同版本号内补漏, 不另起版）: 90 支探针回归定性后修齐当日遗漏 —— 版本镜像刷齐(`client.js` CLIENT_VERSION / README 双语徽标与安装示例 0.20.1→0.20.2, 五支探针的版本镜像红全数转绿: smoke-readme-facts 5 条 / panel-ctx-role·save-runtime·panel-config-safety·panel-scoped-rule 各 V1/S1 + 连带的变异通道与阴性对照); 其中 save-runtime V1 / panel-config-safety S1 / panel-scoped-rule S1 三处把版本**写死在断言里**属「测试陈旧」(每升版必假红), 按 tool-text-override C13 的 v0.19.1 先例改派生式(status().version 或 CLIENT_VERSION == package.json), 变异通道同步泛化; README 双语与 `docs/compatibility.md` 的 engines 陈述回填 `<0.4.0-0` 并新增 0.20.2 兼容矩阵行(rc.1 生产运行时实测 + 消费面静态复核); `probe-engines-compat` A6/A8a 断言随放宽更新(A8a 改从 manifest 派生); `probe-tool-text-override` 补 rc.1 `personaPrefix/personaSuffix` fixture; `verify-track` 期望表补 `cordis_inspect`。**host 逻辑零改动**; client 仅版本常量(刷新页面即生效, 宿主无需重启)。**第二轮收尾(2026-12-14 下午, 整体修复与文档对齐)**: `docs/parameters.md` 的 `engines.dsh` 参数台账回填 `<0.4.0-0`(原值停在 `<0.3.0-0`, 改上界时漏更新); README 双语 Requirements 的 `tools.view()` 表述订正(0.2.3-alpha.3 起原生 `view()` 已移除, 由插件兼容 view 提供); `host-compat.mjs` 头注释与 `docs/compatibility.md`「形状双兼容」节补 rc.1 复核结论(仍为 ROOT_REGISTRY 形状, 读口全在位); `docs/compatibility.md` 0.20.2 矩阵行补出厂对账(出厂工具名 71→72 / 能力表零死名 / 出厂 cordis preset 对照 core3 零滞后 / prompt-slim 遮蔽零漂移 / 随包基线本机名为历史卫生项); canary 期望值刷新(`scripts/golden/p0-canary-expect.json`: seen 156→157 / pending 0→1, 待裁决件 `slot_resolve` 于 2026-12-09 首见, 属用户按作用域裁决的事项); `post-restart-verify.mjs` 回归段加环境性 SKIP 豁免(`probe-alpha3-compat` / `probe-env-registry` 在已装宿主缺被测形态时按设计 exit 2, 既不计绿也不计红、单独报出) |
 | **0.20.1** (2026-12-09) | **不发**（内容已被 0.20.2 覆盖，随 0.20.2 上线） | 未建（跳过，内容随 0.20.2 上线） | **正面清单点名的段 / 上下文 = 显式保留**: 修手开 `cua-deep` 主会话「工具在、指引段被作废」—— keep-only 主会话里正面清单显式写下的段 / 上下文不再被 `main_deny` / 角色加裁作废（`preset_rules[p].deny` 点名的仍裁），新台账 `context-rule-keep`。★ 通用规则、无 preset 特判；host/client 改动需重启；详情见下方 v0.20.1 节 |
@@ -44,6 +45,21 @@ GitHub Release 的 tag 与资产保留作历史锚）。★ 记此表的原因�
 | **0.17.0** (2026-11-26) | **不发**（内容已被 0.20.0 覆盖） | 未建（跳过，内容随 0.20.0 上线） | 上下文控制面：名单里的 `section:`/`context:` 前缀条目裁系统提示段与动态上下文，被点名的 agent 自有层工具（如 `cua_run_code`）定义不可见+调用被拒；含 0.16.15+ 未发布修复（dispatch_composed 双形状等，见下条）。★ host 改动需重启；**0.17.0 不预置任何上下文/自有层规则**（升级后行为与 0.16.15 一致，由用户在面板勾选） |
 
 > ★ **0.17.0–0.19.2 不发到 npm 同属裁定**（2026-12-08 用户指令「先清理，然后发布」：只发 0.20.0，内容已被它覆盖）：上表逐行标「不发」，GitHub Release 跳过；各版的内容与版本标记保留在上表与下方对应版本节，不是漏发，不要顺手补发。
+
+## v0.21.0 (2026-12-28) —— DSH 0.4.0-rc.1 适配：统一 MCP 工具策略层 + 版本闸 <0.5.0-0
+
+> 定位: DSH 0.4.0-rc.1 适配版 —— 新增 tools.guard 统一 MCP 工具策略层；engines.dsh 上界放宽至 <0.5.0-0；host-compat 适配 rc.1 getRegistration；清理 workflow/Ralph 残留。★ host/client 改动需重启生效。
+> 版本标记: 本条所在的源仓 commit（`git log -S "v0.21.0" -- versions.md`）。
+
+### 做了什么
+- **统一 MCP 工具策略层（tools.guard）**: 新增 `tools-guard.mjs`（一份 Policy 三个面共用：模型面 getAll 过滤 / 执行面 tools.guard 拒调 / 目录面 mcp:<server>:tools 段隐藏）；新配置 `mcp_policy {deny_servers, deny_tools, hide_catalog}`（缺省零行为变化）；server 级 deny 两腿（展开腿 + 前缀腿）；面板总览页只读观测（toolsGuardPolicy / toolsGuardCheck）。
+- **DSH 0.4.0-rc.1 适配**: `engines.dsh` 上界 `<0.4.0-0` → `<0.5.0-0`；`host-compat` 适配 rc.1 `getRegistration` 双名兼容；新增 `tests/rc1-compat.test.mjs`；清理 bundle/preset 的 workflow / Ralph 残留。
+- **NSFC 工具面**: 名单候选、同源生成器 `gen-nsfc-face-candidate.mjs` 与沙箱验证段。
+- **rc.1 验证基线红项修复**: probe-tool-text-override 的 SystemPrompt 5 个 config 键改 volatile 访问器；canary golden 刷新 155/0/2/291；probe-sandbox-bridge 环境性 SKIP；verify-v49 引用重锚；nsfc-tool-face 候选补档。
+
+### 验证
+- 全量 `node scripts/post-restart-verify.mjs`: 5 pass / 0 fail（canary 8/0、86 套 probe 零红含 3 支环境性 SKIP、事实闸 164/0、版本三处一致 0.21.0）。
+- `tests/rc1-compat.test.mjs`（rc.1 closure）全过。
 
 ## v0.20.3 (2026-12-16) —— 第二轮审查修复 W1–W6+f9
 

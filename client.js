@@ -87,7 +87,7 @@ window.__ModuleLoader__.load({
 	factory: (require) => {
 		/* 版本镜像(见文件头注释)。★ 必须声明在 factory 内: 顶层 const 是全局词法绑定, 同一页面第二次执行本脚本(插件管理页
 		 * 的「同步本页面」/ 热重载)即重复声明 ⇒ 整个脚本不执行 ⇒ 宿主报 loaded without registering(2026-11-26 生产实测) */
-		const CLIENT_VERSION = "0.20.3";   /* [v0.20.3] 版本镜像随 package.json 同步(本版 client 无功能改动, 纯镜像; 上一处镜像改动见 [v0.20.2] 条目) */
+		const CLIENT_VERSION = "0.21.0";   /* [v0.21.0] 版本镜像随 package.json 同步(本版 client 有功能改动: 总览页 tools-guard 只读观测 + 两条只读查询声明, 见文件内 [tools-guard] 注释; 上一处镜像改动见 [v0.20.3] 条目) */
 		/* [v0.18.4] 面板**所需**的宿主接口能力位(R17: 版本徽标按能力位判「宿主待重启」)。
 		 * ★ 判据: 宿主 status 下发的 client_apis 覆盖这里全部 ⇒ 宿主已支持面板要的一切 ⇒ 不提示待重启;
 		 *   缺任一项 ⇒ 宿主没重启到能支持该能力的代码 ⇒ 提示并点名缺哪项。
@@ -1177,6 +1177,22 @@ window.__ModuleLoader__.load({
 			}, [callGate]);
 			/* [v0.19.2] 「🏠 插件总览」页也拉 textOverrideInfo: 只取它的 doc(文档绝对路径)来推导 <dtg 根目录>(同本页「配置 …」的做法: 路径由宿主下发)。 */
 		React.useEffect(() => { if (tab === "textov" || tab === "overview") loadTextOv(); }, [tab, loadTextOv, data]);
+		/* [tools-guard] 统一 MCP 工具策略的**只读观测**(总览页): 生效状态 + 手工查一件工具。
+		 *   数据源 = host 的 toolsGuardPolicy / toolsGuardCheck(只读 op); 面板不改配置。 */
+		const [tgPol, setTgPol] = React.useState(null);
+		const [tgName, setTgName] = React.useState("");
+		const [tgChk, setTgChk] = React.useState(null);
+		const loadTgPol = React.useCallback(() => {
+			try { callGate("toolsGuardPolicy", { agentId: null }).then((r) => setTgPol(unwrap(r))).catch((e) => setTgPol({ ok: false, error: String((e && e.message) || e) })); }
+			catch (e) { setTgPol({ ok: false, error: String((e && e.message) || e) }); }
+		}, [callGate]);
+		React.useEffect(() => { if (tab === "overview") loadTgPol(); }, [tab, loadTgPol]);
+		const checkTgName = () => {
+			const n = String(tgName || "").trim();
+			if (!n) { setTgChk(null); return; }
+			try { callGate("toolsGuardCheck", { agentId: null, toolName: n }).then((r) => setTgChk(unwrap(r))).catch((e) => setTgChk({ ok: false, error: String((e && e.message) || e) })); }
+			catch (e) { setTgChk({ ok: false, error: String((e && e.message) || e) }); }
+		};
 		/* ── [v0.19.2] 保存加固的状态(全部声明在早退 return `if (!data || !draft)` 之前 —— hooks 顺序契约):
 		 *   cfgHash      载入草稿时记下的配置 hash(宿主 status 下发; 保存时作 expectHash = CAS 基准; null = 宿主未给 / 文件缺失 ⇒ 不带 expectHash);
 		 *   saveConfirm  确认框(非 null 即显示): { payload(预览时的保存载荷快照), expectHash, rows(变更行), protected(主会话核心工具告警), normalized };
@@ -2571,6 +2587,23 @@ window.__ModuleLoader__.load({
 				h("div", null, h("b", null, "主会话正面清单的取法"), " —— 严格面 preset_rules[X].allow 优先, 其次 main_preset_allow[X], 都没有才回落共用键 preset_allow[X]。"),
 				h("div", null, h("b", null, "preset_extra_deny[X] 一表两用"), " —— 对子代: 角色加裁; 对主会话: 没配 main_preset_extra_deny[X] 时回落为同名主会话角色的加裁。"),
 				h("div", null, h("b", null, "制式判定"), " —— 主会话角色 X 有正面清单(上面三源任一)= 名单制(不在清单的新工具默认不可见); 否则 = 负面清单制(新工具默认可见, 靠 main_deny / 角色加裁拦)。"))));
+				/* [tools-guard] 统一 MCP 工具策略(只读): 生效状态 + 查一件工具。写通道不在此(改策略走配置文件)。 */
+				h("div", { style: { marginTop: 10, paddingTop: 8, borderTop: "1px solid rgba(128,128,128,.18)", fontSize: 12 } },
+					h("div", { style: { fontWeight: 600, marginBottom: 4 } }, "🧩 统一 MCP 工具策略(只读)"),
+					!tgPol ? h("span", { style: { opacity: 0.65 } }, "正在取宿主策略…")
+						: tgPol.ok === false ? h("span", { style: { color: "#e8a33d" } }, "宿主未上报: ", String(tgPol.error || "未知"))
+						: h("span", null,
+							tgPol.mcp && tgPol.mcp.active
+								? h("span", null, h("b", { style: { color: "#e8a33d" } }, "已启用"), " —— 禁用 server: ", h("code", null, (tgPol.mcp.denyServers || []).join(", ") || "(无)"), "; 禁用工具: ", h("code", null, (tgPol.mcp.denyTools || []).join(", ") || "(无)"), "; 目录段隐藏: ", tgPol.mcp.hideCatalog ? "是" : "否")
+								: h("span", null, "未启用(空策略 ⇒ 不裁任何 MCP 件)")),
+					h("div", { style: { marginTop: 6, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" } },
+						h("input", { value: tgName, placeholder: "查一件工具(如 mcp__<server>__<tool>)", onChange: (e) => setTgName(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") checkTgName(); }, style: { flex: "1 1 220px", minWidth: 160, fontSize: 12, padding: "3px 6px" } }),
+						h("button", { onClick: checkTgName, style: { padding: "3px 8px", fontSize: 12, cursor: "pointer" } }, "查"),
+						tgChk ? h("span", { style: { fontSize: 11, opacity: 0.85 } },
+							tgChk.ok === false ? "宿主未上报: " + String(tgChk.error || "未知")
+								: (tgChk.hit ? h("b", { style: { color: "#e99" } }, "命中策略 → 不可调用") : "未命中 → 可调用"),
+							tgChk.ok !== false && tgChk.reason ? h("span", { style: { opacity: 0.7 } }, " (" + String(tgChk.reason) + ")") : null) : null),
+					h("div", { style: { marginTop: 4, fontSize: 11, opacity: 0.65 } }, "策略写在配置文件的 mcp_policy 段; 面板此处只读, 改策略请按《配置修订规范》走。"))
 		};
 		return h("div", { style: { padding: "4px 2px", fontSize: 13 } },
 				h("p", { style: { fontSize: 12, opacity: 0.75, margin: "4px 0 10px" } },
@@ -3435,6 +3468,9 @@ h("div", { style: { flex: 1, minWidth: 240 } },
 				{ id: "depthToolGate/previewFace", service: "depthToolGateGw", namespace: "depthToolGate", method: "previewFace", invocation: { kind: "direct" }, parameters: [param("preset")], result: resultOf("previewFace") },
 				/* [text-override] 文案覆盖只读页签: 无参, 只读(host remote-methods 与 GateGateway.prototype 同步声明)。 */
 				{ id: "depthToolGate/textOverrideInfo", service: "depthToolGateGw", namespace: "depthToolGate", method: "textOverrideInfo", invocation: { kind: "direct" }, parameters: [], result: resultOf("textOverrideInfo") },
+				/* [tools-guard] 统一 MCP 工具策略的只读查询(与 host remote-methods 同步声明; wire 名逐字 = 宿主原型形参名)。 */
+				{ id: "depthToolGate/toolsGuardCheck", service: "depthToolGateGw", namespace: "depthToolGate", method: "toolsGuardCheck", invocation: { kind: "direct" }, parameters: [param("agentId"), param("toolName")], result: resultOf("toolsGuardCheck") },
+				{ id: "depthToolGate/toolsGuardPolicy", service: "depthToolGateGw", namespace: "depthToolGate", method: "toolsGuardPolicy", invocation: { kind: "direct" }, parameters: [param("agentId")], result: resultOf("toolsGuardPolicy") },
 				],
 			});
 			/* typert direct 调用返回信封 {ok,value}; 剥一层 + 兼容已剥形状 */
@@ -3467,6 +3503,9 @@ h("div", { style: { flex: 1, minWidth: 240 } },
 				if (op === "previewFace") return withTimeout(svc.previewFace(arg)).then(unwrap);
 				/* [text-override] textOverrideInfo 无参, 只读。 */
 				if (op === "textOverrideInfo") return withTimeout(svc.textOverrideInfo()).then(unwrap);
+				/* [tools-guard] 统一 MCP 策略只读查询: arg = { agentId?, toolName? }; 缺省 agentId ⇒ 按全局策略判。 */
+				if (op === "toolsGuardCheck") return withTimeout(svc.toolsGuardCheck(arg?.agentId, arg?.toolName)).then(unwrap);
+				if (op === "toolsGuardPolicy") return withTimeout(svc.toolsGuardPolicy(arg?.agentId)).then(unwrap);
 				throw new Error("未知 op: " + String(op));
 			};
 			const slots = ctx.slots;

@@ -22,6 +22,12 @@
  *      装一个兼容 view(与本插件既有的"包装 ToolsService.prototype"同一手法),
  *      按实例令牌计数回收(多实例并存时不会被某一个实例的卸载拆掉)。
  *
+ * ── 读口名称演进(rc.4 → 0.4.0-rc.1)─────────────────────────────────
+ * rc.4 及更早: 按名解析工具定义的原型方法是 `registered(name, scope)`;
+ * 0.4.0-rc.1: 同实现方法改名为 `getRegistration(name, scope)`(函数体逐行相同,
+ * 均走 resolveToolCandidate(name, layers.chainLayers/peek + admits 判定))。
+ * 本层两个名字都认(优先 registered, 缺失时回落 getRegistration), 双版本兼容。
+ *
  * ── 诚实边界(明确不假装) ──────────────────────────────────────────────────
  *   ★ alpha.3 的 `ctx.tools` 上**没有任何 API 能列出 PTC 根注册表的程序绑定**
  *     (官方指南明写: "ctx.tools 上没有任何 API 能列出 PTC 根注册表的绑定")。
@@ -54,7 +60,8 @@ const COMPAT_VIEW_FLAG = "__dtgCompatView";
  * @param {object|null} tools - 宿主 tools 服务句柄(全局实例或 scoped 句柄都行: 原型相同)。
  * @returns {{shape:string, proto:object|null, hasDefinitions:boolean, hasGetAll:boolean,
  *            hasSetRoot:boolean, hasView:boolean, hasNames:boolean, hasVisible:boolean,
- *            hasRegistered:boolean}} 形状与各读口的存在性。
+ *            hasRegistered:boolean, hasRegLegacy:boolean, hasGetRegistration:boolean}}
+ *            形状与各读口的存在性(hasRegistered 在 0.4.0-rc.1 下表示有等价读口 getRegistration)。
  */
 export function detectHostShape(tools) {
 	let proto = null;
@@ -73,10 +80,13 @@ export function detectHostShape(tools) {
 	if (hasDefinitions && hasView && !hasSetRoot) shape = HOST_SHAPE.LEGACY_DEFINITIONS;
 	/* alpha.3: 根注册表(getAll + setRoot), 且没有 definitions。 */
 	else if (hasGetAll && hasSetRoot && !hasDefinitions) shape = HOST_SHAPE.ROOT_REGISTRY;
+	const hasRegLegacy = own("registered");
+	const hasGetRegistration = own("getRegistration");
 	return {
 		shape, proto,
 		hasDefinitions, hasGetAll, hasSetRoot, hasView,
-		hasNames: own("names"), hasVisible: own("visible"), hasRegistered: own("registered"),
+		hasNames: own("names"), hasVisible: own("visible"),
+		hasRegistered: hasRegLegacy || hasGetRegistration, hasRegLegacy, hasGetRegistration,
 	};
 }
 
@@ -106,8 +116,9 @@ function isCompatView(fn) {
  */
 function alpha3View(tools, scope, info) {
 	if (!info.hasNames || !info.hasVisible || !info.hasRegistered) {
-		throw new Error("宿主 0.2.3-alpha.3 工具服务缺少兼容读口(names/visible/registered) —— 无法产出等价视图(宿主再升级, 需复核)");
+		throw new Error("宿主 ROOT_REGISTRY 工具服务缺少兼容读口(names/visible/registered|getRegistration) —— 无法产出等价视图(宿主再升级, 需复核)");
 	}
+	const lookup = typeof tools.registered === "function" ? tools.registered : tools.getRegistration;
 	const names = tools.names(scope);
 	const candidates = tools.visible(scope);
 	const visible = new Map();
@@ -115,7 +126,7 @@ function alpha3View(tools, scope, info) {
 	for (const name of candidates.keys()) {
 		let def;
 		/* 歧义名(同层多个定义)在宿主自己解析时也会抛 ⇒ 这里跳过该名, 不猜。 */
-		try { def = tools.registered(name, scope); } catch { continue; }
+		try { def = lookup.call(tools, name, scope); } catch { continue; }
 		if (!def) continue;
 		visible.set(name, def);
 		/* alpha.2 的 registrations 项是 {definition, when}; alpha.3 没有 when(条件注册已移除) ⇒ 只给 definition。 */
@@ -176,7 +187,7 @@ export function installViewCompat(tools, token) {
 	/* ★ 读口缺失 ⇒ **不装**: 装一个"每次调用都抛"的 view 会把"形状漂移"变成"每次读视图都炸"的噪声,
 	 *   反而掩盖真正的降级原因。宁可明确报"宿主又改了形状"(fail-loud, 走降级 + fatal 台账)。 */
 	if (!info.hasNames || !info.hasVisible || !info.hasRegistered) {
-		return { ok: false, installed: false, owned: false, shape: info.shape, reason: "宿主 alpha.3 形状缺兼容读口(names/visible/registered) —— 装不上兼容 view(宿主又改了形状, 需复核)" };
+		return { ok: false, installed: false, owned: false, shape: info.shape, reason: "宿主 ROOT_REGISTRY 形状缺兼容读口(names/visible/registered|getRegistration) —— 装不上兼容 view(宿主又改了形状, 需复核)" };
 	}
 	const proto = info.proto;
 	const cur = Object.getOwnPropertyDescriptor(proto, "view");

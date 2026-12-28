@@ -228,6 +228,15 @@ import { renderComposed } from "./composed-render.mjs";
 /* [作用域裁决] 宿主与脚本共用的集合组合层 + 裁决规划(previewFace 的面组合 / gateSvc.rule 的按作用域落键;
  * 脚本 scripts/config-revise.mjs 的 roleFace 与 rule 子命令调同一份 ⇒ 结构上不分叉。见 face-core.mjs 顶部说明)。 */
 import { PREVIEW_GATE_PENDING_LIST_MAX, composeRoleFaces, allowKeyScope, hasRuling, lastRuling, appendRuling, planScopedRuling, withSplitRulings, scopedRulings } from "./face-core.mjs";
+/* [tools-guard] 统一 MCP 工具策略(纯函数层): 一份 Policy 供模型面(getAll 过滤)/执行面(tools.guard)/
+ *   目录面(系统提示段)共用 —— 判定函数全部无 I/O ⇒ 可单测、可被面板与其它插件同源复用。
+ *   ★ 缺省零行为变化: config.mcp_policy 缺省/为空 ⇒ active=false ⇒ 恒不命中。
+ *   详见 docs/tools-guard.md。 */
+import {
+	MCP_NAME_RE, mcpServerOf, mcpPublicPrefix, mcpCatalogSection,
+	normalizeMcpPolicy, expandMcpPolicy, evaluateMcpPolicy, evaluatePolicy,
+	unifyPolicy, mcpPolicyDenial,
+} from "./tools-guard.mjs";
 
 /* tools = 全局单例服务(在插件根取一次): restrict/view 在**服务**上, 作用域由
  * createScope(agent.ctx, agent) 构造; agent.ctx.get("tools") 可能撞 scope 隔离
@@ -599,6 +608,7 @@ const CTX_STATE = {
 	_lostWarnAt: 0,        /* 包装存活探测失败的告警节流(台账每次都记) */
 	_driftSigs: new Map(), /* 保护名漂移: 已告警的"缺席名单"签名(同一份缺席只报一次; 之后新出现的缺席仍会报) */
 	_filterErrAt: 0,       /* 定义过滤异常告警节流 */
+	hiddenByMcp: 0,        /* [tools-guard] 累计被统一 MCP 策略从模型面摘掉的条目数(可观测位) */
 	wrapNote: null,        /* 自检备注(如"自检入参不被接受但包装有效") */
 	_driftAgents: new Set(), /* 见过首个组装的不同 agent(agentId 只增不删: agent/disposed 后同一 id 重建不重复计数 —— 保护集漂移对账的触发计数) */
 	_unobservedSeen: new Map(), /* 未观测名单签名 → 首次告警时间(同一份配置只报一次) */
@@ -630,6 +640,9 @@ const RELOAD_REG = (globalThis[RELOAD_REG_KEY] ||= { recipes: new Map(), registe
  *   PENDING_CAPS 共享 ⇒ 重载后 60 秒内续派/重建仍命中同一份 composed allow 名单, 不落回常规 deny 面。 */
 RELOAD_REG.scopes ||= new Map();
 RELOAD_REG.caps ||= new Map();
+/* [tools-guard] per-agent 统一策略登记表(与 guard 挂载的那份**同源**: attachOndemandGuard 挂载时写入,
+ * 供公共 API policyFor(agentId) / toolsGuard.policy / toolsGuard.check 复用 ⇒ 面板与执法永不分叉)。 */
+RELOAD_REG.policies ||= new Map();
 SCOPES = RELOAD_REG.scopes;
 PENDING_CAPS = RELOAD_REG.caps;
 /** 登记表条目上限(设计值, 见 docs/parameters.md): 防 agent/disposed 事件丢失时无界积累, 超限删最旧。 */
@@ -649,7 +662,79 @@ const markDtgRegistered = (agentId, name) => {
 	if (!r) reloadRegSet(RELOAD_REG.registered, agentId, (r = new Set()));
 	r.add(name);
 };
-const freeContextState = (agentId) => { CTX_STATE.rules.delete(agentId); CTX_STATE.lastAssembly.delete(agentId); CTX_STATE.registered.delete(agentId); CTX_STATE._ownSeen.delete(agentId); CTX_STATE._warned.delete(agentId); CTX_STATE.textOverride.delete(agentId); RELOAD_REG.recipes.delete(agentId); RELOAD_REG.registered.delete(agentId); LAZY_STATE.failed.delete(agentId); };
+const freeContextState = (agentId) => { CTX_STATE.rules.delete(agentId); CTX_STATE.lastAssembly.delete(agentId); CTX_STATE.registered.delete(agentId); CTX_STATE._ownSeen.delete(agentId); CTX_STATE._warned.delete(agentId); CTX_STATE.textOverride.delete(agentId); RELOAD_REG.recipes.delete(agentId); RELOAD_REG.registered.delete(agentId); RELOAD_REG.policies.delete(agentId); LAZY_STATE.failed.delete(agentId); };
+
+/* ── [tools-guard] 统一 MCP 工具策略(本文件侧的落点; 判定纯函数在 tools-guard.mjs) ──────────
+ * 配置形态(config.mcp_policy, 可选; 缺省 = 零行为变化):
+ *   { "deny_servers": ["research-tools"], "deny_tools": ["mcp__zotero__discover"], "hide_catalog": false }
+ * 两腿: 展开腿(已注册的该 server 工具 → 具体名, 并入该路径的负面名单 ⇒ restrict/面板/explain_gate/preview_gate 立刻生效)
+ *       前缀腿(前缀 mcp__<server>__ 直接命中 ⇒ on-demand / 晚注册 / 自有层 也拒)
+ * ★ 语义裁决(实现见 mergeMcpDeny): mcp_policy 是**全局硬策略**, 并入名单的位置在豁免集(preset_allow /
+ *   preset_extra_allow)减法**之后** ⇒ 不被豁免(与 preset_rules.deny「最强者胜」同序)。理由: 它是
+ *   server 级成本/安全开关, 不是「某角色的工具意图」; 且前缀腿在执行期无法逐件豁免 ⇒ 两腿口径必须一致。 */
+
+/** 归一 config.mcp_policy(纯函数)。非法项收集在 errors 里由调用方 fail-loud 报告(不抛、不阻断裁剪)。 */
+function mcpPolicyOf(cfg) {
+	const p = normalizeMcpPolicy(cfg?.mcp_policy);
+	if (p.errors.length) mcpPolicyWarn(p.errors);
+	return p;
+}
+let _mcpPolicyWarned = "";
+function mcpPolicyWarn(errors) {
+	const sig = errors.join("; ");
+	if (sig === _mcpPolicyWarned) return;
+	_mcpPolicyWarned = sig;
+	warn(`config.mcp_policy 有非法项(已忽略; 其余部分照常生效): ${sig}`);
+	try { audit({ ts: new Date().toISOString(), ev: "mcp-policy-invalid", severity: "warn", errors: errors.slice(0, 5) }); } catch { /* noop */ }
+}
+/** 当前生效的 mcp_policy(1s TTL 缓存: agent/created 是串行事件, 每条路径都现读配置文件会放大 IO; 保存后立即失效)。 */
+let _mcpPolicyCache = { at: 0, value: null };
+function currentMcpPolicy() {
+	const now = Date.now();
+	if (_mcpPolicyCache.value && now - _mcpPolicyCache.at < 1000) return _mcpPolicyCache.value;
+	const v = mcpPolicyOf(readConfig());
+	_mcpPolicyCache = { at: now, value: v };
+	return v;
+}
+function invalidateMcpPolicyCache() { _mcpPolicyCache = { at: 0, value: null }; }
+/**
+ * 把统一 MCP 策略并进某路径的负面名单(展开腿 + deny_tools); **不修改入参**。
+ * @param {string[]} names 该路径既有的负面名单
+ * @param {object} mcp normalizeMcpPolicy 的结果
+ * @param {Iterable<string>} knownNames 展开腿的来源(该 agent 此刻已注册的工具名)
+ * @returns {string[]} 去重后的新名单(策略未启用 ⇒ 原样返回)
+ */
+function mergeMcpDeny(names, mcp, knownNames) {
+	const base = Array.isArray(names) ? names : [];
+	if (!mcp || !mcp.active) return base;
+	const exp = expandMcpPolicy(mcp, knownNames);
+	if (!exp.names.length && !mcp.denyTools.length) return base;
+	return [...new Set([...base, ...exp.names, ...mcp.denyTools])];
+}
+/** hide_catalog ⇒ 该 server 的 on-demand 目录段(mcp:<server>:tools)作废条目(section: 前缀走既有段作废机制)。 */
+function mcpCatalogEntries(mcp) {
+	if (!mcp || !mcp.active || !mcp.hideCatalog) return [];
+	return mcp.denyServers.map((s) => SECTION_PREFIX + mcpCatalogSection(s)).filter(Boolean);
+}
+/** 登记某 agent 的统一策略(供 policyFor / 公共 API 复用; 与 guard 挂载的那份同一对象)。 */
+function storeAgentPolicy(agentId, unified) {
+	const id = agentId ? String(agentId) : "";
+	if (!id || !unified) return;
+	try { reloadRegSet(RELOAD_REG.policies, id, unified); } catch { /* 登记失败不影响执法 */ }
+}
+/**
+ * 取某 agent 的统一策略(公共 API 的单一入口)。
+ * 有登记(该 agent 已过闸) ⇒ 返回挂载 guard 的那一份; 无 agentId 或无登记 ⇒ 按全局 mcp_policy 现算一份(空名录 + MCP 策略)。
+ */
+function policyFor(agentId) {
+	const id = agentId ? String(agentId) : "";
+	if (id) {
+		const p = RELOAD_REG.policies.get(id);
+		if (p) return p;
+	}
+	const mcp = currentMcpPolicy();
+	return unifyPolicy({ mode: "deny", names: new Set(), source: id ? `(agent ${id.slice(0, 24)} 无登记策略; 按全局 mcp_policy 现算)` : "(全局: 无 agentId)", ownTools: new Set(), deferred: new Set() }, mcp);
+}
 /** 本进程是否观测过该段/上下文: 运行时清单里有, 或"曾观测名集"里有(清单有上限会淘汰, 曾观测集不会 —— 否则被淘汰的名字会被误报成"从未观测")。 */
 const everSeen = (kind, name, state = CTX_STATE) => state.inv[kind].has(name) || state.ever[kind].has(name);
 /** 规则点名的段/上下文里, 本进程**尚未观测到**的名字(带前缀原样)。派生时(台账)、面板快照、explain_gate 三处共用同一口径 ——
@@ -728,7 +813,10 @@ function ownLayerNamesOf(scope) {
  *                         自有层件"(如 cua_run_code 在 agent/created 之后才注册)由定义过滤与 guard
  *                         在使用点核验自有层身份后处置; 真缺名(拼错/已下线)核验不通过 ⇒ 无动作
  * 边界(刻意不扩权, 保证 0.16.15 行为不变):
- *   · mcp__ 件不走这里 —— 它们仍归 restrict + 既有 ondemand guard(可见但拒调)那条通道;
+ *   · mcp__ 件默认仍不走这里 —— 它们归 restrict + 既有 ondemand guard(可见但拒调)那条通道;
+ *     ★ [tools-guard] 例外: **命中统一 MCP 策略**(config.mcp_policy 的 deny_servers/deny_tools)的
+ *       mcp__ 件照常进规则(ownTools/deferred)⇒ 模型面隐藏 + 执行面拒调(自有层/按需加载同样生效)。
+ *       未命中时行为与改动前**逐条一致**(缺省零行为变化)。
  *   · FORCED_NAMES(subagent 系级联机制)与 dtg 自己补挂的 own 层工具(registered)一律豁免。
  */
 function deriveContextRule(denyNames, opts = {}) {
@@ -736,16 +824,20 @@ function deriveContextRule(denyNames, opts = {}) {
 	const known = opts.known instanceof Set ? opts.known : new Set();
 	const ownNow = opts.ownNow instanceof Set ? opts.ownNow : new Set();
 	const registered = opts.registered instanceof Set ? opts.registered : new Set();
+	const mcp = opts.mcp && opts.mcp.active ? opts.mcp : null;   /* [tools-guard] 统一 MCP 策略(未启用 ⇒ null ⇒ 存量语义不变) */
 	const sections = new Set(), contexts = new Set(), protectedHit = [];
 	for (const s of split.sections) { if (PROTECTED_CONTEXT_SET.has(s)) protectedHit.push(SECTION_PREFIX + s); else sections.add(s); }
 	for (const c of split.contexts) { if (PROTECTED_CONTEXT_SET.has(c)) protectedHit.push(CONTEXT_PREFIX + c); else contexts.add(c); }
 	const ownTools = new Set(), deferred = new Set();
 	for (const t of split.tools) {
-		if (FORCED_NAMES.has(t) || registered.has(t) || MCP_NAME_RE.test(t)) continue;
+		if (FORCED_NAMES.has(t) || registered.has(t)) continue;
+		/* [tools-guard] mcp__ 件不再**无条件**跳过: 命中统一 MCP 策略的照常进自有层规则
+		   (定义隐藏 + guard 拒调); 未命中的仍走原通道(可见但拒调 / restrict 管)。 */
+		if (MCP_NAME_RE.test(t) && !(mcp && evaluateMcpPolicy(mcp, t).hit)) continue;
 		if (known.has(t)) continue;               /* 全局/preset 层件: 归 restrict 管, 不在此 */
 		if (ownNow.has(t)) ownTools.add(t); else deferred.add(t);
 	}
-	return { sections, contexts, ownTools, deferred, protectedHit, invalid: split.invalid, suspicious: split.suspicious, unobserved: [], promoted: new Set(), source: String(opts.source || ""), fallback: opts.fallback === true, ownAllow: opts.ownAllow instanceof Set ? opts.ownAllow : null, ts: new Date().toISOString() };
+	return { sections, contexts, ownTools, deferred, protectedHit, invalid: split.invalid, suspicious: split.suspicious, unobserved: [], promoted: new Set(), source: String(opts.source || ""), fallback: opts.fallback === true, ownAllow: opts.ownAllow instanceof Set ? opts.ownAllow : null, mcp, ts: new Date().toISOString() };
 }
 const contextRuleSummary = (r) => ({ sections: r.sections.size, contexts: r.contexts.size, ownTools: r.ownTools.size, deferred: r.deferred.size });
 const emptyContextRule = (source = "") => deriveContextRule([], { source });
@@ -806,7 +898,7 @@ function applyContextRule(agent, denyNames, source, opts = {}) {
 		/* 保守回退(复审指出空规则会让自有层负面名单整链放行): 仍按纯函数尽量派生 —— 前缀条目照常;
 		 * 不带前缀的非豁免工具名一律进 deferred(guard 在执行侧核验后拒; 定义侧核验为自有层才隐藏)。 */
 		let rule;
-		try { rule = deriveContextRule(denyNames, { registered: CTX_STATE.registered.get(agent?.id), source: String(source || ""), fallback: true }); }
+		try { rule = deriveContextRule(denyNames, { registered: CTX_STATE.registered.get(agent?.id), source: String(source || ""), fallback: true, mcp: opts.mcp }); }
 		catch { rule = emptyContextRule(String(source || "")); }
 		if (agent?.id) CTX_STATE.rules.set(agent.id, rule);
 		return rule;
@@ -817,7 +909,9 @@ function applyContextRuleInner(agent, denyNames, source, opts = {}) {
 	const depth = agent?.session?.header?.delegationDepth ?? 0;
 	const preset = agent?.session?.header?.agentPreset || "";
 	const ownNow = opts.ownNow instanceof Set ? opts.ownNow : ownLayerNamesOf(agent);
-	const rule = deriveContextRule(denyNames, { known: opts.known, ownNow, registered: CTX_STATE.registered.get(agent?.id), source, ownAllow: opts.ownAllow });
+	/* [tools-guard] 统一 MCP 策略随规则一起派生(模型面隐藏 + 执行面拒调都读它); 未显式给 ⇒ 现读配置(1s 缓存)。 */
+	const mcp = opts.mcp ? opts.mcp : currentMcpPolicy();
+	const rule = deriveContextRule(denyNames, { known: opts.known, ownNow, registered: CTX_STATE.registered.get(agent?.id), source, ownAllow: opts.ownAllow, mcp });
 	CTX_STATE.rules.set(agent.id, rule);   /* 覆盖语义(先清后写): 切 preset 重裁时以新名单为准, 不残留旧段名 */
 	const base = { ts: new Date().toISOString(), agentId: agent.id, depth, preset, source };
 	if (rule.invalid.length) {
@@ -1090,15 +1184,21 @@ function filterOwnToolDefs(defs, scope, state) {
 	/* ★ [v0.19.1 修] 规则缺位(典型=插件热重载后的存量 agent)且有重算登记 ⇒ 懒重算兜底(见 lazyRegate); 无登记 ⇒ 维持"无规则不过滤" */
 	const rule = (scope?.id ? state.rules.get(scope.id) : null) || lazyRegate(scope, state);
 	if (!rule || !Array.isArray(defs) || defs.length === 0) return defs;
-	if (rule.ownTools.size === 0 && rule.deferred.size === 0 && !(rule.ownAllow instanceof Set)) return defs;
+	/* [tools-guard] 统一 MCP 策略(模型面): 命中 ⇒ 该件**不发给模型**(只删条目, 不改定义 ⇒ 不破坏 ToolStep.declares() 的身份比对)。 */
+	const mcp = rule.mcp && rule.mcp.active ? rule.mcp : null;
+	if (rule.ownTools.size === 0 && rule.deferred.size === 0 && !(rule.ownAllow instanceof Set) && !mcp) return defs;
 	/* 纵深防御(复核指出): 派生端已把这三类排除, 下流再挡一次 —— 即便规则对象被别处构造, 也不隐藏它们 */
 	const reg = state.registered.get(scope.id);
-	const exempt = (n) => FORCED_NAMES.has(n) || MCP_NAME_RE.test(n) || !!(reg && reg.has(n));
+	/* [tools-guard] mcp__ 件不再**一律**豁免: 命中统一 MCP 策略的照隐藏(未命中 ⇒ 仍豁免 ⇒ 存量行为不变)。 */
+	const exempt = (n) => FORCED_NAMES.has(n) || (MCP_NAME_RE.test(n) && !(mcp && evaluateMcpPolicy(mcp, n).hit)) || !!(reg && reg.has(n));
 	const hide = new Set();
 	let needVerify = false;
 	for (const d of defs) {
 		const n = d?.name;
-		if (typeof n !== "string" || exempt(n)) continue;
+		if (typeof n !== "string") continue;
+		/* ① [tools-guard] 统一 MCP 策略: 命中即从模型面摘掉(整组 server 的全部件 + 点名的具体件) */
+		if (mcp) { const v = evaluateMcpPolicy(mcp, n); if (v.hit) { hide.add(n); state.hiddenByMcp = (state.hiddenByMcp || 0) + 1; continue; } }
+		if (exempt(n)) continue;
 		if (rule.ownAllow instanceof Set && !rule.ownAllow.has(n)) { hide.add(n); continue; }   /* [2026-12-16 二轮修 P1-1] composed keep-only own 层白名单: 名单外=定义隐藏 */
 		if (rule.ownTools.has(n)) hide.add(n);
 		else if (rule.deferred.has(n)) needVerify = true;
@@ -1364,9 +1464,13 @@ function ensureCompatView(state = CTX_STATE) {
 /** guard 判定(自有层工具部分; 与 ondemandGuardDecision 的 MCP 部分拼在一起用):
  *  ownTools 命中 ⇒ 拒; deferred 命中 ⇒ 现取 view 核验: 自有层 ⇒ 拒; 核验失败 ⇒ fail-closed 拒(工具裁剪缺位必须保守);
  *  不是自有层却此刻可见(晚于裁剪才注册进继承层) ⇒ 执行侧补拒。
- *  FORCED / mcp__ / dtg 自补挂件在此再挡一次(纵深防御, 与派生端同口径)。 */
+ *  FORCED / dtg 自补挂件在此再挡一次(纵深防御, 与派生端同口径)。
+ *  ★ [tools-guard] mcp__ 件不再一律豁免: 命中统一 MCP 策略的**在自有层也拒**(此前 MCP 件一律放行给 ondemand guard 那条通道)。 */
 function ownToolGuardDecision(name, policy, exec) {
 	if (typeof name !== "string" || !policy) return undefined;
+	/* [tools-guard] 统一 MCP 策略优先(自有层 / 晚注册 / on-demand 加载进来的都拒) */
+	const mcpDenial = mcpPolicyDenial(policy, name);
+	if (mcpDenial !== undefined) return mcpDenial;
 	const reg = exec?.agent?.id ? CTX_STATE.registered.get(exec.agent.id) : null;
 	if (FORCED_NAMES.has(name) || MCP_NAME_RE.test(name) || !!(reg && reg.has(name))) return undefined;
 	if (policy.ownTools instanceof Set && policy.ownTools.has(name)) return `dtg guard: ${name} 是本会话自有层工具且在负面清单内, 不可调用`;
@@ -3327,6 +3431,20 @@ function selfProtectedSet(cfg, preset = "") {
 	return goalShadowAppliesToMain(cfg, preset) ? new Set([...PROTECTED_SELF, PROTECTED_SELF_SHADOW]) : PROTECTED_SELF;
 }
 /**
+ * [tools-guard] 保护判定的入参变换: 把 config.mcp_policy.deny_tools **视同 main_deny**。
+ * ★ 为什么必须: 两级保护(硬 PROTECTED_SELF / 软 PROTECTED_MAIN)按「主会话有效面」判定, 只认既有名单键;
+ *   若不并入, 「经 mcp_policy.deny_tools 点名 core 工具」会绕过写侧保护(运行时 gateMain 仍会 stripSelfProtected,
+ *   但保存/预览会报「没命中」⇒ 预览与实际分叉)。
+ *   只用于**保护判定**: 不影响落盘内容, 也不影响面计算(面计算由 previewFace 直接读 cfg.mcp_policy)。
+ *   deny_servers 的展开结果只会是 mcp__ 名 ⇒ 不可能命中保护集, 无需并入。
+ */
+function withMcpPolicyDeny(cfg) {
+	if (!cfg || typeof cfg !== "object") return cfg;
+	const extra = Array.isArray(cfg.mcp_policy?.deny_tools) ? cfg.mcp_policy.deny_tools : [];
+	if (!extra.length) return cfg;
+	return { ...cfg, main_deny: [...new Set([...(Array.isArray(cfg.main_deny) ? cfg.main_deny : []), ...extra])] };
+}
+/**
  * 硬保护命中(写侧; save / rule / preview_gate 共用)—— 按**主会话有效面**判定(状态判定: 入参 = 合并后的整份配置),
  * 与 gateMain 的剔除条件同一条(lead 裁定 C, 2026-12-07: 保护对象是管理入口所在的主会话, 不是所有角色):
  *   · 无 keep-only 清单的主会话(deny 模式): PROTECTED_SELF 件被 main_deny ∪ 角色加裁 ∪ preset_rules[p].deny 点名 ⇒ 丢失 ⇒ selfHit(保存拒存)。
@@ -3722,6 +3840,15 @@ function gateMain(agent, presetOverride) {
 		}
 		/* v0.4.6: view 参数=scope key(agent 对象); 传 sctx 是错参(恒读纯全局层) */
 		const known = tools.view(agent).restrictableNames;
+		/* [tools-guard] 统一 MCP 策略(单一事实源)。
+		 *   展开腿的来源 = 该 agent 此刻已注册的**全部**工具名(继承层 + 自有层): eager 模式的 MCP 工具在继承层,
+		 *   按需加载(on-demand)的在自有层 —— 两者都靠这一份名集展开成具体名。
+		 *   前缀腿(mcp__<server>__)覆盖「尚未注册」的那些(展开不出来 ⇒ 只能靠前缀)。 */
+		const mcpPol = mcpPolicyOf(cfg);
+		const allKnown = (() => { try { return tools.view(agent)?.knownNames || known; } catch { return known; } })();
+		const mcpDenyNames = mergeMcpDeny([], mcpPol, allKnown);
+		const mcpDenySet = new Set(mcpDenyNames);
+		const mcpCatalog = mcpCatalogEntries(mcpPol);   /* hide_catalog ⇒ 目录段(section:mcp:<server>:tools)作废条目 */
 		let mode = "deny", applicable = [], missing = [], blocked = [];
 		/* [v0.17.0] 该 agent 的自有层名集(gate 时已知的那部分; 晚注册件进 rule.deferred) */
 		const ownNow = ownLayerNamesOf(agent);
@@ -3761,7 +3888,9 @@ function gateMain(agent, presetOverride) {
 				try { audit({ ts: new Date().toISOString(), agentId: agent?.id, depth: 0, preset, ev: "context-rule-keep", severity: "info", scope: "main", mode: "allow", names: ctxKept }); } catch { /* noop */ }
 			}
 			const allowTools = effectiveAllow.filter((n) => !isContextName(n));
-			applicable = allowTools.filter((n) => known.has(n));
+			/* [tools-guard] 统一 MCP 策略命中件**不留在正面清单里**(全局硬策略 ⇒ keep-only 也裁它;
+			 *   未命中时 applicable 与改动前逐条一致)。 */
+			applicable = allowTools.filter((n) => known.has(n) && !mcpDenySet.has(n));
 			missing = allowTools.filter((n) => !known.has(n));
 			/* allow 模式(正面清单制)下传给上下文/自有层规则的名单 —— 与下面的 restrict / guard 分工:
 			 *   ① 段/上下文前缀条目: 取负面名单(main_deny + preset_extra_deny + preset_rules.deny)里点名的全部前缀条目,
@@ -3787,8 +3916,10 @@ function gateMain(agent, presetOverride) {
 				...ctxNegative.filter((n) => !ctxKeptKeys.has(bareContextKey(n))),   /* [v0.20.1] 正面清单显式保留的段/上下文不再被负面名单作废(按规范化键比较) */
 				...explicitDeny.filter(isContextName),                 /* 显式 deny 点名的照裁(与保留同名者也裁: 显式 deny 胜) */
 				...explicitDeny.filter((n) => !isContextName(n)),     /* 显式 deny 点名的自有层工具名(见下 ②) */
+				...mcpDenyNames,                                       /* [tools-guard] 统一 MCP 策略(展开腿 + deny_tools) */
+				...mcpCatalog,                                         /* [tools-guard] hide_catalog ⇒ on-demand 目录段作废 */
 			])];
-			ctxRule = applyContextRule(agent, ctxDenyAll, "main_deny+preset_extra_deny+preset_rules.deny(keep-only 模式: 段/上下文取负面名单点名的条目, 正面清单显式保留的除外)", { known, ownNow });
+			ctxRule = applyContextRule(agent, ctxDenyAll, "main_deny+preset_extra_deny+preset_rules.deny(keep-only 模式: 段/上下文取负面名单点名的条目, 正面清单显式保留的除外)∪mcp_policy", { known, ownNow, mcp: mcpPol });
 			const denyHit = applicable.filter((n) => explicitDeny.includes(n));
 			blocked = denyHit.filter((n) => PROTECTED_MAIN.has(n));
 			if (blocked.length) warn(`preset_rules.deny 含主会话核心能力(已照裁, 提醒): ${blocked.join(",")}`);
@@ -3832,13 +3963,16 @@ function gateMain(agent, presetOverride) {
 			 *   替用户做"手滑保护"决定, 只该如实执行并告知后果。
 			 * ★ 保留 PROTECTED_MAIN 这个集合的**唯一用途**降级为"警示白名单"
 			 *   (前端也用它做提示文案), 不再是裁剪闸。 */
-			const wantedRaw = stripSelfProtected([...new Set([...deny, ...explicitDenyAll])], agent?.id, { scope: "main:depth0", depth: 0, set: selfProtectedSet(cfg, preset) });   /* [v0.19.2] 自身工具硬保护(仅无 keep-only 的主会话, 即本 deny 模式分支): 从 main_deny ∪ 角色加裁 ∪ preset_rules.deny 的并集里剔除 dtg 自注册工具并留痕 */
+			/* [tools-guard] 统一 MCP 策略并入本路径的负面名单(展开腿 + deny_tools; 位置在豁免集之外 ⇒ 不被豁免)。 */
+			const wantedRaw = stripSelfProtected([...new Set([...deny, ...explicitDenyAll, ...mcpDenyNames])], agent?.id, { scope: "main:depth0", depth: 0, set: selfProtectedSet(cfg, preset) });   /* [v0.19.2] 自身工具硬保护(仅无 keep-only 的主会话, 即本 deny 模式分支): 从 main_deny ∪ 角色加裁 ∪ preset_rules.deny 的并集里剔除 dtg 自注册工具并留痕 */
 			blocked = wantedRaw.filter((n) => PROTECTED_MAIN.has(n));
 			if (blocked.length) warn(`main_deny 含主会话核心能力(已照裁, 提醒): ${blocked.join(",")}`);
 			wanted = wantedRaw;   /* [v0.14.3] 不再剔除保护件; [R8] 改赋值(声明已提升至函数级) */
 			/* [v0.17.0] 名单分流: 带前缀的进上下文规则; 不带前缀且属自有层的进自有层规则; 其余照旧走 restrict */
-			ctxRule = applyContextRule(agent, wantedRaw, "main_deny∪角色加裁(main_preset_extra_deny)∪preset_rules.deny", { known, ownNow });
-			wanted = splitContextNames(wantedRaw).tools;
+			/* [tools-guard] 目录段条目(hide_catalog)与策略件一并进上下文规则 ⇒ 段作废 + 自有层/按需件隐藏与拒调。 */
+			const denyWithMcp = [...new Set([...wantedRaw, ...mcpCatalog])];
+			ctxRule = applyContextRule(agent, denyWithMcp, "main_deny∪角色加裁(main_preset_extra_deny)∪preset_rules.deny∪mcp_policy", { known, ownNow, mcp: mcpPol });
+			wanted = splitContextNames(denyWithMcp).tools;
 			applicable = wanted.filter((n) => known.has(n));
 			missing = wanted.filter((n) => !known.has(n) && !ctxRule.ownTools.has(n));
 			if (applicable.length > 0) tools.restrict({ deny: applicable });
@@ -3851,10 +3985,12 @@ function gateMain(agent, presetOverride) {
 		 * [v0.17.0] 策略多带 ownTools/deferred: 名单点名的自有层工具(非 MCP)调用即拒。
 		 * guard 绑在 scoped.ctx 的 fiber 上, 随 SCOPES 的 dispose 自动卸载。 */
 		let guardRec = null;
-		if (mode === "deny") guardRec = attachOndemandGuard(tools, { mode: "deny", names: new Set(wanted), ownTools: ctxRule.ownTools, deferred: ctxRule.deferred }, agent.id);
-		else if (mode === "allow") guardRec = attachOndemandGuard(tools, { mode: "allow", names: new Set(effectiveAllow.filter((n) => !isContextName(n))), ownTools: ctxRule.ownTools, deferred: ctxRule.deferred }, agent.id);
+		if (mode === "deny") guardRec = attachOndemandGuard(tools, { mode: "deny", names: new Set(wanted), ownTools: ctxRule.ownTools, deferred: ctxRule.deferred, mcp: mcpPol }, agent.id);
+		else if (mode === "allow") guardRec = attachOndemandGuard(tools, { mode: "allow", names: new Set(effectiveAllow.filter((n) => !isContextName(n))), ownTools: ctxRule.ownTools, deferred: ctxRule.deferred, mcp: mcpPol }, agent.id);
 		SCOPES.set(agent.id, scoped);
 		const rec = { ts: new Date().toISOString(), agentId: agent.id, depth: 0, preset: preset || "(main)", mode, denied: mode === "allow" ? effectiveAllow.length : applicable.length, allowed: mode === "allow" ? applicable.length : undefined, pendingDenied: [], missing, visibleAfter, ...(blocked.length ? { blockedProtected: blocked } : {}) };
+		/* [tools-guard] 统一 MCP 策略的生效痕迹(只在策略启用时记; 未启用 ⇒ 台账与改动前逐条一致) */
+		if (mcpPol.active) rec.mcpPolicy = { denyServers: mcpPol.denyServers, denyTools: mcpPol.denyTools, hideCatalog: mcpPol.hideCatalog, expanded: mcpDenyNames.length };
 		if (guardRec) rec.ondemandGuard = mode;
 		const ctxSum = contextRuleSummary(ctxRule);
 		if (ctxSum.sections || ctxSum.contexts || ctxSum.ownTools || ctxSum.deferred) rec.contextRule = ctxSum;
@@ -4063,8 +4199,9 @@ function gateComposed(agent, cap, depth) {
 		 * 否则被入口闸明确拦下的底线件可经 load_tools 绕过。dtg 补挂的 own 层工具均在面内 ⇒ 放行。 */
 		/* [v0.17.0] 上下文/自有层规则: composed 子代的负面通道 = baseline ∖ dispatch_composed(与入口闸/兜底同口径);
 		 * 补挂件已登记 registered ⇒ 豁免。放在补挂之后: 规则派生要看到完整的自有层名集。 */
-		const composedAllow = composedGuardNames(cap.allow, BASE); const ctxRule = applyContextRule(agent, [...BASE], "baseline_deny(composed 子代; dispatch_composed 豁免)", { known, ownNow: ownLayerNamesOf(agent), ownAllow: composedAllow }); /* [2026-12-16 二轮修 P1-1] composed keep-only 的 own 层白名单(guard 与定义过滤同集) */
-		const guardRec = attachOndemandGuard(tools, { mode: "allow", names: composedAllow, ownAllow: composedAllow, ownTools: ctxRule.ownTools, deferred: ctxRule.deferred }, agent.id);
+		const composedAllow = composedGuardNames(cap.allow, BASE); const mcpPolC = mcpPolicyOf(cfgG); const mcpDenyC = mergeMcpDeny([], mcpPolC, (() => { try { return tools.view(agent)?.knownNames || known; } catch { return known; } })());
+		const ctxRule = applyContextRule(agent, [...BASE, ...mcpDenyC, ...mcpCatalogEntries(mcpPolC)], "baseline_deny(composed 子代; dispatch_composed 豁免)∪mcp_policy", { known, ownNow: ownLayerNamesOf(agent), ownAllow: composedAllow, mcp: mcpPolC }); /* [2026-12-16 二轮修 P1-1] composed keep-only 的 own 层白名单(guard 与定义过滤同集) */
+		const guardRec = attachOndemandGuard(tools, { mode: "allow", names: composedAllow, ownAllow: composedAllow, ownTools: ctxRule.ownTools, deferred: ctxRule.deferred, mcp: mcpPolC }, agent.id);
 		SCOPES.set(agent.id, scoped);
 		const rec = {
 			ts: new Date().toISOString(), agentId: agent.id, depth,
@@ -4239,12 +4376,15 @@ function registerTool(ctx, definition, label) {
  * ★ 判定只看 **mcp__ 前缀**名: 守卫的职责边界 = 「restrict 够不着的那一类」。
  *   非 MCP 工具仍完全由 restrict 治理; dtg 自己补挂到 own 层的工具(composed/supplement)
  *   都在各路径的「生效集合」内 ⇒ 放行。
+ *   ★ [tools-guard] 统一 MCP 策略(mcp_policy)在此之上再加一层: 前缀腿 + deny_tools,
+ *     命中即拒 —— 不再需要「是不是 MCP 件」这种特判来放行。
  *
  * policy 两种形态(与各路径的 restrict 模式一一对应):
  *   { mode:"deny",  names:Set }  名在集合内 ⇒ 拒绝(负面名单; 未加载名也在内)
  *   { mode:"allow", names:Set }  名不在集合内 ⇒ 拒绝(keep-only)
+ *   (+ mcp: 归一后的 mcp_policy; attachOndemandGuard 合成统一策略时补入)
  */
-const MCP_NAME_RE = /^mcp__/;
+/* MCP_NAME_RE 已由 tools-guard.mjs 提供(同一份, 不在此重复定义)。 */
 /* composed 子代的 guard 生效面: 原始 cap.allow 保留「派发时未注册」的面内件, 但扣除 baseline 底线。
  * gateComposed 与 explainOndemandGuard 共用, 防止两处名单构造分叉。 */
 function composedGuardNames(capAllow, baselineDeny) {
@@ -4253,6 +4393,10 @@ function composedGuardNames(capAllow, baselineDeny) {
 	return new Set([...(capAllow || [])].filter((n) => !base.has(n)));
 }
 function ondemandGuardDecision(name, policy, exec) {
+	/* [tools-guard] 统一 MCP 策略**优先**判(覆盖 MCP / 自有层 / 晚注册 / 按需加载 / 程序内调用四种来源):
+	 *   前缀腿(mcp__<server>__)拦 on-demand 与晚注册的件; deny_tools 拦点名的具体件。 */
+	const mcpDenial = mcpPolicyDenial(policy, name);
+	if (mcpDenial !== undefined) return mcpDenial;
 	/* [v0.17.0] 自有层工具(非 MCP)优先判: 名单点名的 own 层件不可调(可见性另由 definitions 包装处理) */
 	const ownDenial = ownToolGuardDecision(name, policy, exec);
 	if (ownDenial !== undefined) return ownDenial;
@@ -4278,19 +4422,24 @@ function ondemandGuardDecision(name, policy, exec) {
 	return undefined;
 }
 /* 在 agent scoped ctx 的 tools 句柄上挂 guard。宿主无 guard() ⇒ 记 warn 返回 null(不抛:
- * agent/created 是串行事件)。返回 disposer(由 scope fiber 回收, 调用方不必手动 dispose)。 */
+ * agent/created 是串行事件)。返回 disposer(由 scope fiber 回收, 调用方不必手动 dispose)。
+ * ★ [tools-guard] 这里挂的是**统一策略**: 既有 deny/allow 名单 + 归一后的 mcp_policy(前缀腿 + deny_tools)
+ *   合成一份(工具-guard.mjs 的 unifyPolicy)⇒ 模型面 / 执行面 / 目录面读同一份。
+ *   同一份登记进 RELOAD_REG.policies ⇒ 公共 API policyFor(agentId) 复用它(不另算一份)。 */
 function attachOndemandGuard(tools, policy, agentId) {
 	if (!tools || typeof tools.guard !== "function") {
 		warn(`宿主 tools.guard 不可用 —— 按需加载治理未挂(${String(agentId || "").slice(0, 24)}); restrict 治理不受影响`);
 		return null;
 	}
 	if (!policy || !(policy.names instanceof Set)) return null;
+	const unified = unifyPolicy(policy, policy.mcp ? policy.mcp : currentMcpPolicy());
+	storeAgentPolicy(agentId, unified);
 	let hits = 0;
 	const dispose = tools.guard((exec) => {
-		const denial = ondemandGuardDecision(exec?.name, policy, exec);
+		const denial = ondemandGuardDecision(exec?.name, unified, exec);
 		if (denial !== undefined) {
 			hits++;
-			try { audit({ ts: new Date().toISOString(), agentId, depth: exec?.agent?.session?.header?.delegationDepth ?? 0, ev: "ondemand-guard-denied", name: exec?.name, mode: policy.mode, ...(policy.ownTools instanceof Set && policy.ownTools.has(exec?.name) ? { kind: "own-tool" } : {}) }); } catch { /* noop */ }
+			try { audit({ ts: new Date().toISOString(), agentId, depth: exec?.agent?.session?.header?.delegationDepth ?? 0, ev: "ondemand-guard-denied", name: exec?.name, mode: unified.mode, ...(unified.ownTools instanceof Set && unified.ownTools.has(exec?.name) ? { kind: "own-tool" } : {}) }); } catch { /* noop */ }
 		}
 		return denial;
 	});
@@ -4316,6 +4465,8 @@ function explainOndemandGuard(agent, cfg, lock, view) {
 		const preset = depth <= 0 ? presetMain : (header?.agentPreset || "");
 		/* view 由调用方(explain_gate)传入: 与「可见 X/Y」读同一份视图, 不另取(省一次作用域操作, 且不会两者读到不同瞬时状态)。 */
 		if (!view?.knownNames || !view?.restrictableNames) return out;
+		/* [tools-guard] 统一 MCP 策略(读时现算; 与挂载时同一份归一函数 ⇒ 口径不分叉) */
+		const mcpPol = mcpPolicyOf(cfg);
 		let policy = null;
 		if (depth <= 0) {
 			/* ← 对应 gateMain: effectiveAllow 非空 ⇒ allow; 否则 deny(wanted = main_deny ∪ extraDeny ∪ explicitDeny) */
@@ -4323,26 +4474,28 @@ function explainOndemandGuard(agent, cfg, lock, view) {
 			const mRules = resolvePresetRules(cfg, preset);
 			const strictAllow = mRules.ok && Array.isArray(mRules.allow) ? mRules.allow : null;
 			const effectiveAllow = strictAllow !== null ? strictAllow : allowCfg;
-			if (effectiveAllow) policy = { mode: "allow", names: new Set(effectiveAllow) };
+			if (effectiveAllow) policy = { mode: "allow", names: new Set(effectiveAllow), mcp: mcpPol };
 			else {
 				const pickArr = (...cands) => { for (const c of cands) if (Array.isArray(c)) return c; return null; };
 				const extraDeny = preset ? (pickArr(cfg?.main_preset_extra_deny?.[preset], cfg?.preset_extra_deny?.[preset]) || []) : [];
 				const explicitDeny = mRules.ok && Array.isArray(mRules.deny) ? mRules.deny : [];
-				policy = { mode: "deny", names: stripSelfProtected(new Set([...(Array.isArray(cfg?.main_deny) ? cfg.main_deny : []), ...extraDeny, ...explicitDeny]), null, { set: selfProtectedSet(cfg, preset) }) };   /* [v0.19.2] 与 gateMain 同源: deny 模式(= 无 keep-only 清单)的主会话不裁 dtg 自注册工具(不留痕) */
+				policy = { mode: "deny", names: stripSelfProtected(new Set([...(Array.isArray(cfg?.main_deny) ? cfg.main_deny : []), ...extraDeny, ...explicitDeny]), null, { set: selfProtectedSet(cfg, preset) }), mcp: mcpPol };   /* [v0.19.2] 与 gateMain 同源: deny 模式(= 无 keep-only 清单)的主会话不裁 dtg 自注册工具(不留痕) */
 			}
 		} else if (PENDING_CAPS.has(agent?.id)) {
 			/* ← 对应 gateComposed: allow = 原始 cap.allow ∖ baseline 兜底差集(保留未注册的面内件, 但底线件绝不放行) */
 			const cap = PENDING_CAPS.get(agent.id);
-			const composedAllow = composedGuardNames(cap?.allow || [], cfg?.baseline_deny); policy = { mode: "allow", names: composedAllow, ownAllow: composedAllow }; /* [2026-12-16 二轮修 P1-1] 与 gateComposed 同源: 非 MCP 自有层白名单同集 */
+			const composedAllow = composedGuardNames(cap?.allow || [], cfg?.baseline_deny); policy = { mode: "allow", names: composedAllow, ownAllow: composedAllow, mcp: mcpPol }; /* [2026-12-16 二轮修 P1-1] 与 gateComposed 同源: 非 MCP 自有层白名单同集 */
 		} else if (preset && Array.isArray(cfg?.preset_deny) && cfg.preset_deny.includes(preset)) {
 			/* ← 对应 preset_deny 早退分支: allow = 最小回报面 */
-			policy = { mode: "allow", names: new Set(["note_search", "send_message"]) };
+			policy = { mode: "allow", names: new Set(["note_search", "send_message"]), mcp: mcpPol };
 		} else {
 			/* ← 对应 gateAgent 常规收尾: deny = effectiveDeny(含 pending) */
 			const rules = resolvePresetRules(cfg, preset);
-			policy = { mode: "deny", names: new Set(effectiveDeny(cfg, preset, lock, rules.ok ? rules : null)) };
+			policy = { mode: "deny", names: new Set(effectiveDeny(cfg, preset, lock, rules.ok ? rules : null)), mcp: mcpPol };
 		}
 		out.policy = { mode: policy.mode, size: policy.names.size };
+		/* [tools-guard] 统一 MCP 策略的只读摘要(附加字段; 不改既有字段与口径) */
+		out.mcpPolicy = { active: !!mcpPol.active, denyServers: mcpPol.denyServers, denyTools: mcpPol.denyTools, hideCatalog: mcpPol.hideCatalog };
 		/* [v0.17.0] 自有层工具: 以该 agent **实际生效**的规则为准(CTX_STATE.rules; 规则随 agent 固定)。
 		 * 不读时重算 —— 重算得到的是"现在的配置会怎样", 不是"这个 agent 身上生效着什么"。 */
 		const ctxRule = CTX_STATE.rules.get(agent?.id) || null;
@@ -4481,6 +4634,12 @@ function gateAgent(agent) {
 			return { skipped: "no-tools-service" };
 		}
 		const known = tools.view(agent).restrictableNames; /* key=agent 对象 */
+		/* [tools-guard] 统一 MCP 策略(单一事实源): 展开腿取该 agent 此刻已注册的全部工具名(继承层 + 自有层),
+		 *   前缀腿覆盖尚未注册的按需加载件。缺省(未配置 mcp_policy)⇒ 全部为空 ⇒ 存量行为逐条不变。 */
+		const mcpPol = mcpPolicyOf(cfg);
+		const allKnownG = (() => { try { return tools.view(agent)?.knownNames || known; } catch { return known; } })();
+		const mcpDenyNames = mergeMcpDeny([], mcpPol, allKnownG);
+		const mcpCatalog = mcpCatalogEntries(mcpPol);
 		/* [v0.15 P0] 全局层名集(来源感知 pending 的判据)。
 		 * 全局视角就是 view(undefined)(见 snapshotNames 注释: 不造 scope ⇒ 降级态也可用)。
 		 * view(undefined) 的 knownNames 与 restrictableNames 同集(继承层只有全局层)。 */
@@ -4535,8 +4694,8 @@ function gateAgent(agent) {
 			 * 即便 restrict 走了 fail-closed 兜底, guard 仍独立生效。 */
 			/* [v0.17.0] 本分支早退不走常规收尾 ⇒ 上下文/自有层规则在此单独派生(名单与常规分支同源)。 */
 			const pdRules = resolvePresetRules(cfg, childPreset);
-						const pdCtxRule = applyContextRule(agent, effectiveDeny(cfg, childPreset, lock, pdRules.ok ? pdRules : null), "preset_deny 早退分支: baseline∪pending∪角色加裁∪preset_rules.deny", { known, ownNow: ownLayerNamesOf(agent) });
-			const pdGuard = attachOndemandGuard(tools, { mode: "allow", names: new Set(["note_search", "send_message"]), ownTools: pdCtxRule.ownTools, deferred: pdCtxRule.deferred }, agent?.id);
+			const pdCtxRule = applyContextRule(agent, [...effectiveDeny(cfg, childPreset, lock, pdRules.ok ? pdRules : null), ...mcpDenyNames, ...mcpCatalog], "preset_deny 早退分支: baseline∪pending∪角色加裁∪preset_rules.deny∪mcp_policy", { known, ownNow: ownLayerNamesOf(agent), mcp: mcpPol });
+			const pdGuard = attachOndemandGuard(tools, { mode: "allow", names: new Set(["note_search", "send_message"]), ownTools: pdCtxRule.ownTools, deferred: pdCtxRule.deferred, mcp: mcpPol }, agent?.id);
 			const pdCtxSum = contextRuleSummary(pdCtxRule);
 			audit({ ts: new Date().toISOString(), agentId: agent?.id, depth, ev: "preset-denied", preset: childPreset, degraded, restrictApplied: !degraded, ondemandGuard: pdGuard ? "allow" : "unavailable", ...((pdCtxSum.sections || pdCtxSum.contexts || pdCtxSum.ownTools || pdCtxSum.deferred) ? { contextRule: pdCtxSum } : {}) });
 			return { denied: "preset_deny", degraded, ondemandGuard: pdGuard ? "allow" : "unavailable" };
@@ -4563,9 +4722,9 @@ function gateAgent(agent) {
 		/* 最终名单: pending 并入后与运行时求交(未知名已被交集预过滤, 0.2.2 throw 不触发)
 		 * [v0.17.0] 名单分流(与同路径 restrict/guard 同一份 wantedFull): 带前缀的进上下文规则,
 		 * 不带前缀且属自有层的进自有层规则, 其余(wanted)照旧求交后 restrict。 */
-		const wantedFull = effectiveDeny(cfg, childPresetName, lock, rulesEff);
+		const wantedFull = [...new Set([...effectiveDeny(cfg, childPresetName, lock, rulesEff), ...mcpDenyNames])];   /* [tools-guard] 统一 MCP 策略并入(展开腿 + deny_tools; 不受豁免集影响) */
 				const ownNow = ownLayerNamesOf(agent);
-		const ctxRule = applyContextRule(agent, wantedFull, "baseline_deny∪pending∪角色加裁(preset_extra_deny)∪preset_rules.deny", { known, ownNow });
+		const ctxRule = applyContextRule(agent, [...wantedFull, ...mcpCatalog], "baseline_deny∪pending∪角色加裁(preset_extra_deny)∪preset_rules.deny∪mcp_policy", { known, ownNow, mcp: mcpPol });
 		const wanted = splitContextNames(wantedFull).tools;
 		const applicable = wanted.filter((n) => known.has(n));
 		const missing = wanted.filter((n) => !known.has(n) && !ctxRule.ownTools.has(n));
@@ -4610,13 +4769,15 @@ function gateAgent(agent) {
 		 * 被剔除的那部分里, 由 guard 接住。pending 件(新工具待裁决)一并拒: 自动发现闸门的语义就是
 		 * 「裁决前不可用」, 不能因换了加载方式而绕过。
 		 * [v0.17.0] 策略多带 ownTools/deferred: 名单点名的自有层工具(非 MCP)调用即拒。 */
-		const guardRec = attachOndemandGuard(tools, { mode: "deny", names: new Set(wanted), ownTools: ctxRule.ownTools, deferred: ctxRule.deferred }, agent.id);
+		const guardRec = attachOndemandGuard(tools, { mode: "deny", names: new Set(wanted), ownTools: ctxRule.ownTools, deferred: ctxRule.deferred, mcp: mcpPol }, agent.id);
 		SCOPES.set(agent.id, scoped);
 		const rec = {
 			ts: new Date().toISOString(), agentId: agent.id, depth,
 			preset: header?.agentPreset || "", denied: applicable.length,
 			pendingDenied, missing, visibleAfter,
 			ondemandGuard: guardRec ? "deny" : "unavailable",
+			/* [tools-guard] 统一 MCP 策略的生效痕迹(只在策略启用时记) */
+			...(mcpPol.active ? { mcpPolicy: { denyServers: mcpPol.denyServers, denyTools: mcpPol.denyTools, hideCatalog: mcpPol.hideCatalog, expanded: mcpDenyNames.length } } : {}),
 		};
 		{ const s = contextRuleSummary(ctxRule); if (s.sections || s.contexts || s.ownTools || s.deferred) rec.contextRule = s; } /* [v0.17.0] 上下文规则痕迹入台账 */
 		if (supRec.count) { rec.supplemented = supRec.count; rec.supplementedNames = supRec.names; }
@@ -5145,10 +5306,10 @@ function previewGateCompute(draft, preset, opts = {}) {
 	const focusKnown = fr.after.knownCount ?? fr.before.knownCount ?? null;   /* [可见数口径] 分母 = 焦点 preset 的在册可裁集件数 */
 	const roles = Object.fromEntries(Object.entries(fr.roles).map(([role, r]) => [role, { ...r, knownCount: focusKnown }]));   /* roles[*] 增 knownCount(绝对数的分母) */
 	const knownMain = mainKnownSets();
-	const selfProt = selfProtectedHits(next, knownMain);
-	const selfDiff = selfProtectedDiff(cur, next, knownMain);
+	const selfProt = selfProtectedHits(withMcpPolicyDeny(next), knownMain);
+	const selfDiff = selfProtectedDiff(withMcpPolicyDeny(cur), withMcpPolicyDeny(next), knownMain);
 	const selfHit = selfDiff.selfHit;   /* 仅本次新致 ⇒ reject 档; 盘上既有违规列 selfHitExisting(info), 不升档 */
-	const { mainHit, protectedExisting } = protectedDiff(cur, next, knownMain);   /* 软保护: 与 save 同一「新致差分」口径 */
+	const { mainHit, protectedExisting } = protectedDiff(withMcpPolicyDeny(cur), withMcpPolicyDeny(next), knownMain);   /* 软保护: 与 save 同一「新致差分」口径 */
 	const pendingBypass = previewPendingBypass(cur, d, lock);
 	const ruledPlacements = previewRuledPlacements(cur, d, lock);   /* [作用域裁决] 新放进且有凭据的 pending 落点(不算绕过) */
 	const ctxHits = contextProtectedHits(next);   /* [二审 S1] 上下文核心保护集(不可裁): 与 save 的 invalid 拒存同源 ⇒ 命中即 reject 档 */
@@ -5247,6 +5408,8 @@ const gateSvc = {
 			main_gate: mg.raw, main_gate_effective: mg.on, main_gate_state: mg.state,
 			main_gate_note: `${MAIN_GATE_NOTE} 当前: ${mg.state === "unset" ? "未设置(沿用旧行为)" : mg.on ? "治理" : "关闭"}。`,
 			config: cfg || { baseline_deny: DEFAULT_BASELINE },
+			/* [tools-guard] 统一 MCP 策略状态(只读; 缺省/为空 ⇒ active=false ⇒ 零行为变化) */
+			mcp_policy: (() => { const p = mcpPolicyOf(cfg); return { active: p.active, deny_servers: p.denyServers, deny_tools: p.denyTools, hide_catalog: p.hideCatalog, errors: p.errors }; })(),
 			default_baseline: DEFAULT_BASELINE,
 			default_capabilities: DEFAULT_CAPABILITIES, /* Tab5 能力标签编辑的数据源 */
 			audit_path: AUDIT_PATH, lock_path: LOCK_PATH(),
@@ -5262,7 +5425,7 @@ const gateSvc = {
 			/* [text-override] 工具文案覆盖状态(面板降级条 / 只读页签的头部; 明细走 textOverrideInfo) */
 			text_override: { ...textOverrideStatus(), enabled: cfg?.enabled !== false }, /* enabled: 总开关(=false 时新 agent 冻结为空) */
 			/* [v0.17.0] 上下文控制面状态: 自有层工具治理(定义包装)自检结果 + 保护集 + 前缀(面板降级条/只读展示) */
-			context_gate: { wrap: CTX_STATE.wrap, wrapKind: CTX_STATE.wrapKind, wrapErr: CTX_STATE.wrapErr, wrapNote: CTX_STATE.wrapNote, wrapCalls: CTX_STATE.wrapCalls, hiddenDefs: CTX_STATE.hiddenDefs, protected: [...PROTECTED_CONTEXT], prefixes: { section: SECTION_PREFIX, context: CONTEXT_PREFIX }, saveKeepsEmptyRoleKey: true,
+			context_gate: { wrap: CTX_STATE.wrap, wrapKind: CTX_STATE.wrapKind, wrapErr: CTX_STATE.wrapErr, wrapNote: CTX_STATE.wrapNote, wrapCalls: CTX_STATE.wrapCalls, hiddenDefs: CTX_STATE.hiddenDefs, hiddenByMcp: CTX_STATE.hiddenByMcp || 0, protected: [...PROTECTED_CONTEXT], prefixes: { section: SECTION_PREFIX, context: CONTEXT_PREFIX }, saveKeepsEmptyRoleKey: true,
 				/* [v0.18.8] 宿主形状与包装目标(可观测位): alpha2 ⇒ 包 definitions; alpha3 ⇒ 包 getAll;
 				 * compatView = 兼容 view 的安装结果(宿主自带/已装/复用/失败原因)。 */
 				hostShape: CTX_STATE.hostShape, wrapTarget: CTX_STATE.wrapTarget, compatView: CTX_STATE.compatView ? { ok: CTX_STATE.compatView.ok, installed: CTX_STATE.compatView.installed, shape: CTX_STATE.compatView.shape, reason: CTX_STATE.compatView.reason } : null },   /* [v0.18.0] 能力位: 保存保留 main_preset_extra_deny 的显式空数组(面板据此决定能否用 [] 表达「主会话侧不叠加」) */
@@ -5344,6 +5507,12 @@ const gateSvc = {
 						? { preset_rules: normalizePresetRules(draft.preset_rules).value }
 						: {})
 					: (curCfg.preset_rules && typeof curCfg.preset_rules === "object" ? { preset_rules: curCfg.preset_rules } : {})),
+				/* [tools-guard] mcp_policy 透传(缺省键不重置, 与 baseline_deny 同款纪律):
+				 *   草稿**显式携带**才覆盖; 不带该键的保存不得清掉盘上既有的 mcp_policy(lead 抽查纪律)。
+				 *   显式 null ⇒ 删键(回到「未配置」= 零行为变化); 非法形态 ⇒ 下方校验拒存(不落盘半份配置)。 */
+				...(has("mcp_policy")
+					? (draft.mcp_policy === null ? {} : { mcp_policy: (draft.mcp_policy && typeof draft.mcp_policy === "object" && !Array.isArray(draft.mcp_policy)) ? draft.mcp_policy : {} })
+					: (curCfg.mcp_policy && typeof curCfg.mcp_policy === "object" && !Array.isArray(curCfg.mcp_policy) ? { mcp_policy: curCfg.mcp_policy } : {})),
 			};
 			/* [v0.19.2 §4.2-4] 规范化不静默: normPresetMap 维持现状 —— main_preset_allow 的显式 [] 在面板保存时丢弃(= 该 preset 主会话裁全部,
 			 * 面板清空应恢复为「不设名单」而非全裁), 但把被丢弃的子键列进返回体与台账的 normalized。盘上被顺带规范化的同样告知。
@@ -5375,6 +5544,17 @@ const gateSvc = {
 					return saveRejected("invalid", msg, { who: "panel", currentHash: st.hash, field: "preset_rules" });
 				}
 			}
+			/* [tools-guard] mcp_policy 校验(与 preset_rules 同款姿态: 非法 ⇒ 拒存, 不落盘半份配置)。
+			 *   归一后写回规范形(未知子键丢弃、数组去重、hide_catalog 落成显式布尔)。 */
+			if (has("mcp_policy") && draft.mcp_policy !== null) {
+				const mp = normalizeMcpPolicy(draft.mcp_policy);
+				if (mp.errors.length) {
+					const msg = `mcp_policy 配置非法, 已拒绝保存(未落盘): ${mp.errors.join("; ")}`;
+					try { audit({ ts: new Date().toISOString(), ev: "mcp-policy-invalid-save", errors: mp.errors.slice(0, 5) }); } catch { /* noop */ }
+					return saveRejected("invalid", msg, { who: "panel", currentHash: st.hash, field: "mcp_policy" });
+				}
+				next.mcp_policy = { deny_servers: mp.denyServers, deny_tools: mp.denyTools, hide_catalog: mp.hideCatalog };
+			}
 			/* [v0.17.0] 上下文保护集校验(写侧 fail-loud): 任何名单里的 section:/context: 条目命中核心保护集
 			 * ⇒ 拒绝整次保存(不落盘半份配置; 与 preset_rules 同款姿态)。"配了却不生效"必须在保存那一刻说清。 */
 			const protectedHits = contextProtectedHits(next);
@@ -5387,8 +5567,10 @@ const gateSvc = {
 			 * (状态判定: 生产默认面本就可见自身工具, 状态与差分等价)。有 keep-only 清单的 preset 不拒存, 只在 warnings.info 提示;
 			 * 子代侧名单(baseline_deny / preset_extra_deny / preset_deny)点名自身工具 = 允许。 */
 			const knownMain = mainKnownSets();
-			const selfProt = selfProtectedHits(next, knownMain);
-			const selfDiff = selfProtectedDiff(curCfg, next, knownMain);   /* [§6.1-12] 只拒本次新致; 盘上既有违规 ⇒ warnings.selfHitExisting(info) */
+			/* [tools-guard] 两级保护按「主会话有效面」判定 ⇒ mcp_policy.deny_tools 必须视同 main_deny 一并参与,
+			 *   否则「经 mcp_policy 点名 core 工具」会绕过写侧保护(运行时仍 strip ⇒ 预览与实际分叉)。 */
+			const selfProt = selfProtectedHits(withMcpPolicyDeny(next), knownMain);
+			const selfDiff = selfProtectedDiff(withMcpPolicyDeny(curCfg), withMcpPolicyDeny(next), knownMain);   /* [§6.1-12] 只拒本次新致; 盘上既有违规 ⇒ warnings.selfHitExisting(info) */
 			const selfHit = selfDiff.selfHit;
 			if (selfHit.length) {
 				return saveRejected("self-protected", `${[...new Set(selfHit.map((h) => h.name))].join(",")} 将从 ${[...new Set(selfHit.map((h) => (h.preset === null ? "无 preset 的主会话" : `preset ${h.preset} 的主会话`)))].join(" / ")}丢失(经 ${[...new Set(selfHit.map((h) => h.key))].join(" / ")}); dtg 自注册工具不可裁, 请从名单里去掉这些名${gateOffSelfProtectNote(next)}`, { who: "panel", names: selfHit.map((h) => h.name), currentHash: st.hash, selfHit });
@@ -5396,7 +5578,7 @@ const gateSvc = {
 			/* ⑤ 软保护(§3·lead 裁定「新致差分」, 2026-12-07): 对本次保存 before→after 的主会话有效面求差分 —— **本次新致**不可见的核心件才进
 			 * warnings.protected 并要求 confirmProtected:true; 保存前就不可见的列入 warnings.protectedExisting(info, 展示但不阻塞)。
 			 * 判定函数 mainProtectedInvisible 按主会话有效面(执法函数对配置复算, 含 preset_allow 回落读), 不按键名。 */
-			const { mainHit, protectedExisting } = protectedDiff(curCfg, next, knownMain);
+			const { mainHit, protectedExisting } = protectedDiff(withMcpPolicyDeny(curCfg), withMcpPolicyDeny(next), knownMain);
 			const selfInfo = [...selfProtectedInfoLines(selfProt.selfHitByKeepOnly), ...emptyKeepOnlyInfoLines(selfProt.emptyKeepOnly)];   /* keep-only 域提示 + 显式空清单告知(都只告知不拦) */
 			const warnings = mainHit.length ? { protected: mainHit.map((h) => h.line) } : {};
 			if (protectedExisting.length) warnings.protectedExisting = protectedExisting.map((h) => h.line);
@@ -5430,6 +5612,7 @@ const gateSvc = {
 			/* ⑦ 原子写(顶层 _note 保留盘上现值; 草稿显式给了才覆盖; 都没有用缺省说明串) */
 			const out = JSON.stringify({ _note: resolveConfigNote(draft, curCfg), ...next }, null, 1);
 			atomicWrite(CFG_PATH(), out);
+			invalidateMcpPolicyCache();   /* [tools-guard] 配置已变 ⇒ 统一策略缓存立即失效(下一次读现算) */
 			const newHash = configHash(Buffer.from(out, "utf8"));
 			/* 裁决权威=config: 保存后把 baseline 全员在 lock 建/标 seen(消 pending,
 			 * 含此前不在 lock 的手动新加名——否则下个 syncLock 会误弹 pending)
@@ -5810,17 +5993,21 @@ const list = Array.isArray(names) ? names.map(String).filter(Boolean) : [String(
 		const knownSet = new Set(known);
 		const rulesRes = resolvePresetRules(cfg, p);
 		const rulesEff = rulesRes.ok ? rulesRes : null;
+		/* [tools-guard] 统一 MCP 策略: 展开腿(在册可裁全集里该 server 的件)+ deny_tools ⇒ 并入两面 ⇒ preview_gate 立刻可见。 */
+		const mcpPol = mcpPolicyOf(cfg);
+		const mcpNames = mergeMcpDeny([], mcpPol, known);
+		const mcpSet = new Set(mcpNames);
 		const pickArr = (...c) => { for (const x of c) if (Array.isArray(x)) return x; return null; };
 		/* 子会话面(镜像 gateChild): preset_deny ⇒ 最小回报面; 否则 known − effectiveDeny */
 		const childAccessDenied = Array.isArray(cfg.preset_deny) && cfg.preset_deny.includes(p);
-		const deny = new Set(effectiveDeny(cfg, p, lock, rulesEff));
+		const deny = new Set([...effectiveDeny(cfg, p, lock, rulesEff), ...mcpNames]);
 		/* 主会话面(镜像 gateMain): 正面清单命中 ⇒ keep-only; 否则 known − (main_deny∪角色extra∪显式deny) */
 		const { allowCfg, allowFallback, source } = resolveMainAllow(cfg, p);
 		const strictAllow = Array.isArray(rulesEff?.allow) ? rulesEff.allow : null;
 		const effectiveAllow = strictAllow !== null ? strictAllow : allowCfg;
 		const mExtra = pickArr(cfg.main_preset_extra_deny?.[p], cfg.preset_extra_deny?.[p]) || [];
 		const explicitDeny = Array.isArray(rulesEff?.deny) ? rulesEff.deny : [];
-		const mainDeny = [...new Set([...(Array.isArray(cfg.main_deny) ? cfg.main_deny : []), ...mExtra, ...explicitDeny])];
+		const mainDeny = [...new Set([...(Array.isArray(cfg.main_deny) ? cfg.main_deny : []), ...mExtra, ...explicitDeny, ...mcpNames])];
 		/* 两张面的集合组合走 face-core.composeRoleFaces(与脚本 roleFace 同一份 ⇒ 结构上不分叉); 各路集合仍由本文件的取值链算出。
 		 * 显式空正面清单 = 全裁时 dtg 自注册工具并回、负面清单制下点名的自身工具照常可见 —— 两条都由 composeRoleFaces 按入参 selfSet 实现(与 gateMain 同源)。 */
 		const faces = composeRoleFaces({ known, forced: FORCED_NAMES, child: { accessDenied: childAccessDenied, denySet: deny }, main: { effectiveAllow, explicitDeny, denySet: mainDeny, selfSet: selfProtectedSet(cfg, p) } });
@@ -5838,13 +6025,15 @@ const list = Array.isArray(names) ? names.map(String).filter(Boolean) : [String(
 			let childWhy = "", mainWhy = "";
 				if (child === "deny") {
 					childWhy = childAccessDenied ? "preset 访问控制(最小回报面)"
+						: mcpSet.has(n) ? "mcp_policy(统一 MCP 策略)"   /* [tools-guard] */
 						: baseSet.has(n) ? "baseline_deny"
 						: extraSet.has(n) ? "角色加裁 preset_extra_deny"
 						: (rulesEff?.deny || []).includes(n) ? "preset_rules.deny 显式禁用"
 						: pendSet.has(n) ? "闸门 pending 待裁决" : "deny 名单";
 				} else if (extraAllowSet.has(n) && !forced && !childAccessDenied) childWhy = "角色专属豁免 preset_extra_allow";   /* 可见件也给出归因: 靠专属豁免才从 baseline / pending 里放出来 */
 				if (main === "deny") {
-					mainWhy = effectiveAllow ? "不在正面清单(keep-only)"
+					mainWhy = mcpSet.has(n) ? "mcp_policy(统一 MCP 策略)"   /* [tools-guard] */
+						: effectiveAllow ? "不在正面清单(keep-only)"
 						: (Array.isArray(cfg.main_deny) && cfg.main_deny.includes(n)) ? "main_deny"
 						/* 归因写**实际生效的键**: 主会话@p 配了自己的加裁键就是它; 没配而经共用键回落生效的, 如实写共用键并说明经回落作用于主会话 */
 						: mExtra.includes(n) ? (Array.isArray(cfg.main_preset_extra_deny?.[p]) ? "角色加裁 main_preset_extra_deny"
@@ -5923,6 +6112,122 @@ const list = Array.isArray(names) ? names.map(String).filter(Boolean) : [String(
 			const entries = readRecentAudit(limit);
 			return { ok: true, entries, archive_dir: AUDIT_ARCHIVE_DIR };
 		} catch (e) { return { ok: false, error: String((e && e.message) || e), entries: [] }; }
+	},
+	/* ── [tools-guard] 统一 MCP 工具策略的公共 API ────────────────────────────
+	 * 挂在**已存在**的 ctx.provide("depthToolGate", gateSvc) 上 ⇒ 随公开包发布即可被其它插件 /
+	 * 面板 / 子代理调用(无需另起服务)。网关侧同名方法见 ctx.remote.depthToolGate。
+	 * ★ 与执法**同源**: policy(agentId) 返回的就是挂 guard 那**一份**(RELOAD_REG.policies),
+	 *   check() 用 tools-guard.mjs 的同一批纯函数 ⇒ 诊断口径与实际执法永不分叉。
+	 * ★ 作用域纪律: scope() 只影响那一个 agent(挂在它的 scoped ctx 上, 随作用域销毁自动失效);
+	 *   不落盘、不进 lock/pending 体系、不参与主会话回落 —— 与 preset_extra_allow 的作用域语义一致。 */
+	toolsGuard: {
+		version: 1,
+		/** 只读: 某 agent 的某工具在当前策略下是否可见/可调用。缺 agentId ⇒ 按全局策略判。 */
+		check(agentId, toolName) {
+			try {
+				const name = String(toolName || "");
+				if (!name) return { ok: false, error: "toolName 缺省" };
+				const pol = policyFor(agentId);
+				const v = evaluatePolicy(pol, name);
+				/* 可见性: 能定位到 agent 时读它此刻的视图; 定位不到 ⇒ visible=null(如实说「不知道」, 不假装) */
+				let visible = null, layer = "unknown";
+				const agent = agentId ? agentById(ROOT_CTX?.get?.("agents"), String(agentId)) : null;
+				if (agent && TOOLS) {
+					try {
+						const view = buildView(TOOLS, agent);
+						if (view?.knownNames) {
+							visible = !!view.visible?.has(name);
+							layer = (view.knownNames.has(name) && !view.restrictableNames?.has(name)) ? "own"
+								: (view.restrictableNames?.has(name) ? "inherited" : "unknown");
+						}
+					} catch { /* 视图取不到 ⇒ visible 保持 null */ }
+				}
+				return {
+					ok: true, agentId: agentId || null, name,
+					mode: pol.mode, hit: v.hit, visible, callable: !v.hit,
+					reason: v.reason || "", source: v.source || pol.source || "",
+					layer, policySource: pol.source || "", ts: pol.ts,
+				};
+			} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+		},
+		/** 只读: 某 agent 的生效策略(与 explain_gate / 执法同源)。 */
+		policy(agentId) {
+			try {
+				const pol = policyFor(agentId);
+				return {
+					ok: true, agentId: agentId || null, mode: pol.mode,
+					exact: [...pol.names].sort(), prefix: [...(pol.prefix || [])].sort(),
+					ownTools: [...pol.ownTools].sort(), deferred: [...pol.deferred].sort(),
+					mcp: pol.mcp
+						? { active: true, denyServers: pol.mcp.denyServers, denyTools: pol.mcp.denyTools, hideCatalog: pol.mcp.hideCatalog }
+						: { active: false, denyServers: [], denyTools: [], hideCatalog: false },
+					source: pol.source || "", ts: pol.ts,
+				};
+			} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+		},
+		/** 写: 给一个 agent 追加**会话级**规则(立即生效; agent 销毁时随作用域自动失效; 不落盘)。 */
+		scope(agentId, opts = {}) {
+			try {
+				const id = String(agentId || "");
+				if (!id) return { ok: false, error: "agentId 缺省" };
+				const deny = new Set((Array.isArray(opts?.deny) ? opts.deny : []).map(String).filter(Boolean));
+				const allow = new Set((Array.isArray(opts?.allow) ? opts.allow : []).map(String).filter(Boolean));
+				const prefixDeny = (Array.isArray(opts?.prefixDeny) ? opts.prefixDeny : []).map(String).filter(Boolean);
+				if (!deny.size && !allow.size && !prefixDeny.length) return { ok: false, error: "deny / allow / prefixDeny 全空(无事可做)" };
+				const scoped = SCOPES.get(id);
+				if (!scoped) return { ok: false, error: `该 agent 无登记作用域(未创建或已销毁): ${id.slice(0, 24)}` };
+				const tools = scoped.ctx?.get?.("tools");
+				if (!tools || typeof tools.guard !== "function") return { ok: false, error: "tools.guard 不可用(宿主形状漂移?)" };
+				const dispose = tools.guard((exec) => {
+					const n = String(exec?.name || "");
+					if (!n) return undefined;
+					const pfx = prefixDeny.find((p) => p && n.startsWith(p));
+					if (pfx !== undefined) return `dtg guard(会话级): ${n} 命中前缀禁用(${pfx}), 不可调用`;
+					if (deny.has(n)) return `dtg guard(会话级): ${n} 在本会话禁用名单内, 不可调用`;
+					if (allow.size && !allow.has(n)) return `dtg guard(会话级): ${n} 不在本会话允许名单内, 不可调用`;
+					return undefined;
+				});
+				try { audit({ ts: new Date().toISOString(), agentId: id, ev: "tools-guard-scope", severity: "info", deny: [...deny], allow: [...allow], prefixDeny }); } catch { /* noop */ }
+				return { ok: true, agentId: id, deny: [...deny], allow: [...allow], prefixDeny, disposer: typeof dispose === "function" ? dispose : null };
+			} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+		},
+		/** 写: 全局规则(对**所有** agent 生效)。慎用: 会绕过 preset 维度, 且不可按会话撤销(只能靠 disposer)。 */
+		globalDeny(names = []) {
+			try {
+				const list = (Array.isArray(names) ? names : []).map(String).filter(Boolean);
+				if (!list.length) return { ok: false, error: "names 为空" };
+				const tools = ROOT_CTX?.get?.("tools");
+				if (!tools || typeof tools.guard !== "function") return { ok: false, error: "tools.guard 不可用(宿主形状漂移?)" };
+				const set = new Set(list);
+				const dispose = tools.guard((exec) => {
+					const n = String(exec?.name || "");
+					return set.has(n) ? `dtg guard(全局): ${n} 在全局禁用名单内, 不可调用` : undefined;
+				});
+				warn(`toolsGuard.globalDeny: 全局禁用 ${list.length} 件(对所有 agent 生效; 绕过 preset 维度; 慎用): ${list.slice(0, 10).join(",")}${list.length > 10 ? "…" : ""}`);
+				try { audit({ ts: new Date().toISOString(), ev: "tools-guard-global-deny", severity: "warn", names: list.slice(0, 50), count: list.length }); } catch { /* noop */ }
+				return { ok: true, count: list.length, names: list, disposer: typeof dispose === "function" ? dispose : null };
+			} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+		},
+		/** 只读: 某 server 当前的登记面与被裁情况(面板/台账用)。 */
+		serverView(serverName) {
+			try {
+				const s = String(serverName || "").trim();
+				if (!s) return { ok: false, error: "serverName 缺省" };
+				const pol = currentMcpPolicy();
+				const out = {
+					ok: true, server: s, prefix: mcpPublicPrefix(s), catalogSection: mcpCatalogSection(s),
+					registered: [], hidden: [], offered: [],
+					policy: { active: !!pol.active, denyServers: pol.denyServers, denyTools: pol.denyTools, hideCatalog: pol.hideCatalog },
+					note: "registered = 此刻**已注册**的该 server 工具(公共名); offered = 目录里列的 raw 名(宿主侧不可枚举 ⇒ 与 registered 同源如实给出)",
+				};
+				const names = globalToolNames();
+				if (names) for (const n of names) if (mcpServerOf(n) === s) out.registered.push(n);
+				out.registered.sort();
+				out.hidden = out.registered.filter((n) => evaluateMcpPolicy(pol, n).hit);
+				out.offered = out.registered.slice();
+				return out;
+			} catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+		},
 	},
 };
 
@@ -6394,6 +6699,10 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 							if (!visible || !restrictable) return { error: "view 不可用" };
 							const cfg = readConfig();
 							const lock = readLock();
+							/* [tools-guard] 统一 MCP 策略(展开腿来源 = 该 agent 此刻已注册的全部工具名) */
+							const mcpPol = mcpPolicyOf(cfg);
+							const mcpNames = mergeMcpDeny([], mcpPol, view?.knownNames || restrictable);
+							const mcpSet = new Set(mcpNames);
 							const header = agent?.session?.header;
 							const depth = header?.delegationDepth ?? 0;
 							const preset = currentPreset(agent); /* [v0.16.14] projection 而非冻结 header, 切 preset 后归因对齐 */
@@ -6457,7 +6766,7 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 										dtgOwnCut = new Set();
 										for (const n of knownAll ?? []) if (!allowList.includes(n)) dtgOwnCut.add(n);
 									} else {
-										dtgOwnCut = stripSelfProtected(new Set([...mainDeny, ...extraDeny, ...explicitDeny]), null, { set: selfProtectedSet(cfg, preset) });   /* [v0.19.2] 与 gateMain 同源: dtg 自注册工具不在 dtg 裁掉的集合里(硬保护 ⇒ 不落「dtg 裁」归因) */
+										dtgOwnCut = stripSelfProtected(new Set([...mainDeny, ...extraDeny, ...explicitDeny, ...mcpNames]), null, { set: selfProtectedSet(cfg, preset) });   /* [v0.19.2] 与 gateMain 同源: dtg 自注册工具不在 dtg 裁掉的集合里(硬保护 ⇒ 不落「dtg 裁」归因) */
 									}
 								} else {
 									/* preset_deny 早退分支: 该 preset 被禁 ⇒ 只留最小回报面 */
@@ -6466,7 +6775,7 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 										dtgOwnCut = new Set();
 										for (const n of knownAll ?? []) if (!minimal.has(n)) dtgOwnCut.add(n);
 									} else {
-										dtgOwnCut = new Set(effectiveDeny(cfg, preset, lock, prRules.ok ? prRules : null));
+										dtgOwnCut = new Set([...effectiveDeny(cfg, preset, lock, prRules.ok ? prRules : null), ...mcpNames]);
 									}
 								}
 							} catch { dtgOwnCut = null; }
@@ -6475,6 +6784,7 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 								if (visible.has(n)) continue;
 								let reason = "dtg-unknown";
 								if (rulesDeny.has(n)) reason = `preset_rules.deny(${preset})(用户显式禁用)`;
+								else if (mcpSet.has(n)) reason = "mcp_policy(统一 MCP 策略)";   /* [tools-guard] 显式全局硬策略(归因优先于各档名单, 不落 dtg-unknown) */
 								else if (depth === 0 && mainDeny.has(n) && !mainAllowActive) reason = "main_deny(主会话显式名单)";
 								else if (depth === 0 && mainExtra.has(n)) reason = `main_preset_extra_deny(${preset})(主会话按角色禁用)`;
 								else if (depth > 0 && base.has(n)) reason = "baseline_deny(子代基线)";
@@ -6532,6 +6842,8 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 								guardBlockedCount: guardView.blocked.length, guardBlocked: guardView.blocked,
 								guardAllowed: guardView.allowed, guardPolicy: guardView.policy,
 								ownTools: guardView.ownTools, contextGate,
+								/* [tools-guard] 统一 MCP 策略的只读摘要(附加字段; 不改既有字段) */
+								mcpPolicy: { active: !!mcpPol.active, denyServers: mcpPol.denyServers, denyTools: mcpPol.denyTools, hideCatalog: mcpPol.hideCatalog, expanded: mcpNames.length },
 							...(mainGateInfo ? { mainGate: { value: mainGateInfo.raw, state: mainGateInfo.state, on: mainGateInfo.on } } : {}),
 							};
 						} finally { try { scoped.dispose?.(); } catch { /* noop */ } }
@@ -7204,6 +7516,11 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 				{ method: "unsplitAllow", invocation: { kind: "direct" } },
 				{ method: "previewFace", invocation: { kind: "direct" } },
 				{ method: "textOverrideInfo", invocation: { kind: "direct" } }, /* [text-override] 文案覆盖只读页签(无参, 只读) */
+				/* [tools-guard] 统一 MCP 工具策略的只读查询(可被其它插件 / 子代理调用):
+				 *   toolsGuardCheck(agentId, toolName) / toolsGuardPolicy(agentId)
+				 *   wire 契约: 方法源码参数名 = wire 字段(同 shim-panel 10-12 事故教训)。 */
+				{ method: "toolsGuardCheck", invocation: { kind: "direct" } },
+				{ method: "toolsGuardPolicy", invocation: { kind: "direct" } },
 			] } });
 			const pick = () => { try { const s = ctx.get("depthToolGate"); if (s && typeof s.status === "function") return s; } catch { /* 回落闭包 */ } return gateSvc; };
 			GateGateway.prototype.status = async () => { try { return pick().status(); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } };
@@ -7226,6 +7543,9 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 			GateGateway.prototype.unsplitAllow = async (preset, opts) => { try { return pick().unsplitAllow(preset, opts); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } };
 			GateGateway.prototype.previewFace = async (preset) => { try { return pick().previewFace(preset); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } };
 			GateGateway.prototype.textOverrideInfo = async () => { try { return pick().textOverrideInfo(); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } }; /* [text-override] 只读 */
+			/* [tools-guard] 统一 MCP 策略: 只读查询(wire 名逐字 = 宿主形参名: agentId / toolName) */
+			GateGateway.prototype.toolsGuardCheck = async (agentId, toolName) => { try { return pick().toolsGuard.check(agentId, toolName); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } };
+			GateGateway.prototype.toolsGuardPolicy = async (agentId) => { try { return pick().toolsGuard.policy(agentId); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } };
 			const gw = new GateGateway(ctx);
 			log("remote 网关已挂载(depthToolGate → ctx.remote.depthToolGate)");
 			return () => { try { if (typeof gw.dispose === "function") gw.dispose(); } catch { /* noop */ } };
@@ -7235,3 +7555,16 @@ USAGE_TOTAL.set(name, (USAGE_TOTAL.get(name) || 0) + 1);
 		}
 	}, "dsh-depth-tool-gate.gateway");
 }
+
+/* ── [tools-guard] 测试/探针用的内部出口 ────────────────────────────────────
+ * ★ 为什么显式导出: 本仓铁律「探针必须**真调生产实现**, 不许复刻同构副本」(同构副本会随生产漂移 ⇒ 假绿)。
+ *   既有探针用 probe-kit 的 extract() 从源码文本抽取函数再 eval —— 那是**退路**(要手工注入全部自由标识符,
+ *   依赖一多就脆)。统一策略这批函数依赖可控(纯函数 + 少量注入)⇒ 直接导出更稳、更真。
+ * ★ 只增不改: 运行时行为不受影响(DSH 插件只用 apply / inject / name 三个导出; 其余为附加出口)。
+ *   导出项: 策略归一(tools-guard.mjs 的纯函数) + 三个执法判定 + 名单合并 + 策略登记。
+ */
+export {
+	deriveContextRule, filterOwnToolDefs, ondemandGuardDecision, ownToolGuardDecision,
+	attachOndemandGuard, mergeMcpDeny, mcpPolicyOf, mcpCatalogEntries, policyFor,
+	currentMcpPolicy, unifyPolicy, withMcpPolicyDeny,
+};

@@ -54,8 +54,8 @@
 
 | preset | 定位 | 工具面 | 能否再派 |
 |---|---|---|---|
-| **`cordis-router`** | 纯编排主会话 | 派单系（subagent-control / subagent / subagent_fork）+ todo + ask + web_fetch + skill + compaction + prompt-slim + role-brief。**零执行**（无 read/write/shell/web_search/MCP）；`tool-workflow` 行禁用 ⇒ 没有 `workflow` | ✅ 能派（`maxDepth: 12`） |
-| **`cordis-sub`** | spawn 派生子代理专用 | 执行件（bash/pwsh/fs/fs-search/jobs/web/todo/cordis/present/skill）+ planning + compaction + delegation 组（同上三件）+ role-brief；**不挂** schedule / goal / plugin-manager / ask-user / workflow（行标 `disabled: true`） | ✅ 能派（`maxDepth: 12`，可多级级联） |
+| **`cordis-router`** | 纯编排主会话 | 派单系（subagent-control / subagent / subagent_fork）+ todo + ask + web_fetch + skill + compaction + prompt-slim + role-brief。**零执行**（无 read/write/shell/web_search/MCP）；官方已移除 workflow-ptc/tool-workflow ⇒ 没有 `workflow` | ✅ 能派（`maxDepth: 12`） |
+| **`cordis-sub`** | spawn 派生子代理专用 | 执行件（bash/pwsh/fs/fs-search/jobs/web/todo/cordis/present/skill）+ planning + compaction + delegation 组（同上三件）+ role-brief；**不挂** schedule / goal / plugin-manager / ask-user / workflow（官方已移除） | ✅ 能派（`maxDepth: 12`，可多级级联） |
 | **`dtg-shell`** | 动态组装底座 | **无执行类工具行**（文件、shell、web、jobs、todo 都不挂）；保留 persona / 时间上下文 / compaction / skill 目录相关行（`skill-filesystem`、`tool-skill`）/ prompt-slim / role-brief，工具面由 `dispatch_composed` 的 allow 名单组装 | ❌（面由派单方给定） |
 
 ★ `sci-lite`（文献速查细粒面，源仓曾有的第 4 段）**不在发布态**，导出时被裁掉 —— 想用文献速查，
@@ -66,8 +66,7 @@
 ```
 persona / role-brief / time-context
 compaction(compaction-basic + command-compact + tool-result-pruner)
-delegation( tool-subagent-control + tool-subagent + tool-subagent-fork
-           + workflow-ptc + tool-workflow[disabled] )
+delegation( tool-subagent-control + tool-subagent + tool-subagent-fork )
 tool-todo
 tool-ask-user          ← 启用（router 的唯一交互出口）
 tool-web               ← fetch: true, search: false
@@ -78,7 +77,7 @@ prompt-slim
 **为什么 `search: false`**：router brief 明确「不检索库(web_search/MCP)」⇒ 只留 `web_fetch`
 （用户消息带链接时看一眼以判断派单）。
 
-★ `tool-workflow` 行标 `disabled: true`（它的依赖 `workflow-ptc` 保留）⇒ router 面上**没有**
+★ 官方已移除 `workflow-ptc` / `tool-workflow`，随包不再声明 workflow 行 ⇒ router 面上**没有**
 `workflow` 工具，批量并行走 `dispatch_composed(tasks: [...])`（见 §3.5）。
 
 ### 2.2 `cordis-sub` 的面（逐行可核）
@@ -89,7 +88,7 @@ tool-bash / tool-pwsh / tool-fs / tool-fs-search / tool-jobs
 tool-schedule[disabled] / command-goal[disabled] / tool-goal[disabled]
 planning(plan-mode) / compaction(compaction-basic + command-compact + tool-result-pruner)
 delegation( tool-subagent-control + tool-subagent + tool-subagent-fork
-           + workflow-ptc + tool-workflow[disabled] )
+           )
 tool-ask-user         ← ★ disabled: true（子代**不注册**问用户工具）
 tool-todo / tool-web / tool-cordis / skill-filesystem / tool-skill / present
 tool-plugin-manager[disabled] / prompt-slim
@@ -187,10 +186,9 @@ router 要知道的是「**能派哪些能力、每个能干什么**」，而不
 
 ### 3.5 `workflow` —— 随包两端都**没有**这个工具
 
-随包 `cordis-router` 与 `cordis-sub` 的行集都把 `tool-workflow` 标为 `disabled: true`（只保留它的
-依赖 `workflow-ptc`）⇒ 用随包 preset 时，`workflow` **不是现成的派单通道**。
-批量并行用 `dispatch_composed(tasks: [...])` 或多次 `subagent`；确实要用 `workflow`
-（JS 脚本编排 subagent 群：`agent` / `pipeline` / `parallel` 钩子），得在自己的 profile 里启用那一行。
+官方已移除 `workflow-ptc` 与 `tool-workflow`（G46），随包 `cordis-router` 与 `cordis-sub` 都不再
+声明这两行 ⇒ `workflow` **不是现成的派单通道**，也不能在 profile 里加回已删包。
+批量并行用 `dispatch_composed(tasks: [...])` 或多次 `subagent`；复杂脚本式并行需在会话外用普通脚本组合任务。
 
 ---
 
@@ -315,7 +313,7 @@ router 要知道的是「**能派哪些能力、每个能干什么**」，而不
 ├── 主会话 cordis-router（零执行）
 │   ├── 派 subagent          → cordis-sub（执行件 + 派单系）      ┐
 │   └── 派 dispatch_composed → dtg-shell（按标签组装）             ├─ 底线清单求交后裁剪
-│   （没有 workflow：tool-workflow 行禁用）                        ┘
+│   （没有 workflow：官方已移除 workflow-ptc/tool-workflow）          ┘
 │
 ├── 能力标签（内置 5 个）: literature / reader / reader-lead / literature-lead / docs
 │   每个都含 describe_tools ⇒ Worker 能自查工具用途

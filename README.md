@@ -22,13 +22,13 @@
 
 A DSH subagent inherits the main session's entire tool catalog and the full global instruction set, whether it needs them or not. A "read these three papers" worker ends up holding image-generation, plugin-management, system-restart and scheduling tools it will never use — each one carrying a schema that is re-sent on every turn. dsh-depth-tool-gate cuts that down by policy, records what it did, and lets you audit the result.
 
-> **Quick start** — DSH `>=0.2.2-rc.1 <0.4.0-0`, Node ≥ 24.9.0. **Recommended:** in a DSH session that has the `plugin_manager` tool, run `plugin_manager(action="install_bundle", target="dsh-depth-tool-gate")` — one call installs the package into the active profile *and* registers the bundle. Read the `application` field it returns: `applied` = already live; `restart-required` = restart DSH now; anything else = follow its `nextStep`. No `plugin_manager` tool? Use the official CLI `dsh plugin --profile <name> add dsh-depth-tool-gate`, or by hand: `npm i dsh-depth-tool-gate` in the profile directory and **append** `"dsh-depth-tool-gate"` to `dsh.profile.bundles` (append, don't replace), then restart DSH. Open **Settings → 子代理工具面** (the plugin's panel) and ask your agent to call `explain_gate`. Full steps and prerequisites: [Install](#install).
+> **Quick start** — DSH `>=0.2.2-rc.1 <0.5.0-0`, Node ≥ 24.9.0. **Recommended:** in a DSH session that has the `plugin_manager` tool, run `plugin_manager(action="install_bundle", target="dsh-depth-tool-gate")` — one call installs the package into the active profile *and* registers the bundle. Read the `application` field it returns: `applied` = already live; `restart-required` = restart DSH now; anything else = follow its `nextStep`. No `plugin_manager` tool? Use the official CLI `dsh plugin --profile <name> add dsh-depth-tool-gate`, or by hand: `npm i dsh-depth-tool-gate` in the profile directory and **append** `"dsh-depth-tool-gate"` to `dsh.profile.bundles` (append, don't replace), then restart DSH. Open **Settings → 子代理工具面** (the plugin's panel) and ask your agent to call `explain_gate`. Full steps and prerequisites: [Install](#install).
 >
 > **After a fresh install the plugin governs the main session and subagents alike** — main-session governance is **on** by default (the default config written on first launch carries no `main_gate` key). To stop governing the main session, open the plugin panel, set **主会话治理总开关** to **关** and save. **Upgrading from an earlier version changes nothing**: the plugin never rewrites an existing config, so a config that already carries `main_gate: false` keeps it, and a config without the key behaves as before (main session governed).
 
-**Current version v0.20.3** · 中文说明见 [README.zh.md](README.zh.md) · 中文文档 `docs/*.md`
+**Current version v0.21.0** · 中文说明见 [README.zh.md](README.zh.md) · 中文文档 `docs/*.md`
 
-> ⚠ **npm registry `latest` may lag behind this README** — this README documents the source-repo 0.20.3. If `npm i` / `install_bundle` installs an older version, use the GitHub Release tarball `dsh-depth-tool-gate-0.20.3.tgz` or the source repo for 0.20.3.
+> ⚠ **npm registry `latest` may lag behind this README** — this README documents the source-repo 0.21.0. If `npm i` / `install_bundle` installs an older version, use the GitHub Release tarball `dsh-depth-tool-gate-0.21.0.tgz` or the source repo for 0.21.0.
 
 ---
 
@@ -282,7 +282,7 @@ npm i dsh-depth-tool-gate
 ```jsonc
 {
   "dependencies": {
-    "dsh-depth-tool-gate": "^0.20.3"
+    "dsh-depth-tool-gate": "^0.21.0"
   },
   "dsh": {
     "profile": {
@@ -336,8 +336,8 @@ Once it is live, I will ask you to call explain_gate to verify.
 
 ### Requirements
 
-- **DSH `>=0.2.2-rc.1 <0.4.0-0`** — the plugin relies on four host-internal behaviours: `tools.restrict()` / `tools.view()` exist and fail loudly on unknown names (on host shapes since 0.2.3-alpha.3 the native `tools.view()` is gone — the plugin installs an equivalent compat view at startup with the same semantics; see [docs/compatibility.md](docs/compatibility.md)), `view()` takes a scope key, the "own" layer is exempt from restrictions, and restrictions compose as an intersection. It also uses `createScope()` from `@deepseek-ai/dsh-scope`, passing only the context and key (its third `options` argument is not used).
-- **Version gate (`engines.dsh`)** — the manifest declares `"dsh": ">=0.2.2-rc.1 <0.4.0-0"` (upper bound widened in v0.20.2; originally `<0.3.0-0` since the first release after 0.16.15): DSH upgrades within the 0.3.x line pass the host compatibility gate (0.3.0-rc.1 is production-tested); crossing into 0.4.x is blocked fail-loud at install/boot until the plugin is re-verified and re-released (or an exact-version exemption is granted). Gate semantics, compatibility matrix and upgrade discipline: [docs/compatibility.md](docs/compatibility.md).
+- **DSH `>=0.2.2-rc.1 <0.5.0-0`** — the plugin relies on four host-internal behaviours: `tools.restrict()` / `tools.view()` exist and fail loudly on unknown names (on host shapes since 0.2.3-alpha.3 the native `tools.view()` is gone — the plugin installs an equivalent compat view at startup with the same semantics; see [docs/compatibility.md](docs/compatibility.md)), `view()` takes a scope key, the "own" layer is exempt from restrictions, and restrictions compose as an intersection. It also uses `createScope()` from `@deepseek-ai/dsh-scope`, passing only the context and key (its third `options` argument is not used).
+- **Version gate (`engines.dsh`)** — the manifest declares `"dsh": ">=0.2.2-rc.1 <0.5.0-0"` (upper bound widened in v0.21.0; previously `<0.4.0-0` from v0.20.2; originally `<0.3.0-0` since the first release after 0.16.15): DSH upgrades within the 0.3.x and 0.4.x lines pass the host compatibility gate (0.3.0-rc.1 and 0.4.0-rc.1 production-tested); crossing into 0.5.x is blocked fail-loud at install/boot until the plugin is re-verified and re-released (or an exact-version exemption is granted). Gate semantics, compatibility matrix and upgrade discipline: [docs/compatibility.md](docs/compatibility.md).
 - **Node ≥ 24.9.0** (matches the host).
 - Peer packages are provided by the host: `@deepseek-ai/dsh-scope`, `@deepseek-ai/dsh-typert-protocol`. They are declared as optional peer dependencies, and **since v0.14.0 the plugin resolves them at runtime instead of importing them statically** — it asks the host for its own copy via `profileContext.installAnchor`, so the plugin and the host share one instance (two instances would give `dsh-scope` two different scope tags and silently break `tools.restrict()`). Nothing to install by hand. If the host cannot be reached, the plugin refuses to pretend it governs: it logs `peer-missing`, marks the panel degraded with the reason, and records it in the audit ledger.
 
@@ -395,6 +395,7 @@ Key notes:
 - Names on the `baseline_deny` floor cannot be composed in: the dispatch is a hard error as well (see the spec document).
 - An **unknown** capability tag is a hard error: the dispatch is rejected with `未知能力标签: <tag>` and the list of available tags. It does not silently fall back.
 - `tool_text_override` absent / an empty object / only `_note` = the plugin stays out of the way entirely; per tool name it replaces the description text sent to the model wholesale (structural fields are always ignored with a warning), and it applies only to agents created afterwards. Field rules, writing rules and the review tiers: [docs/tool-text-override.md](docs/tool-text-override.md). The panel tab for this key is read-only; revisions follow the config revision guide.
+- `mcp_policy` absent / both arrays empty = the plugin stays out of the way entirely (zero behaviour change). It is a **global hard policy**: it removes MCP tools by server (`deny_servers`) or by single tool (`deny_tools`) from **both** the model-facing tool list and the execution path, and it is **not** exempted by any preset allow-list; `hide_catalog` additionally retires the on-demand catalog section `mcp:<server>:tools`. It closes the host gap that `restrict` cannot reach the **own layer** (tools loaded on demand) — matching runs in two legs (expanded names + server prefix). Rules, acceptance criteria and rollback: [docs/tools-guard.md](docs/tools-guard.md).
 
 Companion files, all under `$DSH_HOME`:
 
@@ -455,6 +456,7 @@ The briefs live **inside the installed package**, next to `role-briefs.mjs` — 
 | [Audit schema](docs/audit-schema.md) | every field of the ledger and the lock file |
 | [Tool annotations](docs/tool-annotations.md) | what each governed tool is, and why it is governed |
 | [Tool text overrides](docs/tool-text-override.md) | **replacing a tool's description text** (config key `tool_text_override`): table structure, writing rules, the agent's step-by-step procedure, review rules, known limits — the panel tab for it is read-only |
+| [Unified MCP tool policy](docs/tools-guard.md) | **the global hard policy for MCP tools** (config key `mcp_policy`): the two matching legs, the model-side hiding and the execution-side refusal, the public API, the acceptance criteria and the rollback |
 | [Preset policy](docs/preset-policy.md) | the two-list governance model and the per-preset keys |
 | [Roadmap](docs/roadmap.md) | **not implemented yet** — open items with the evidence behind each |
 | [Changelog](versions.md) | release history |

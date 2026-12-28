@@ -12,6 +12,12 @@
   "tool_text_override": {
     "_note": "工具文案覆盖(详见 docs/tool-text-override.md; 面板「✏️ 文案覆盖」页只读展示)。结构: { \"<工具名>\": { \"description\": \"<整段替换工具说明>\", \"parameters\": { \"<参数名>\": { \"description\": \"<替换该参数说明>\" } }, \"_note\": \"<改动意图>\" } }。只允许替换 description 文本; name/type/enum/required/additionalProperties 等结构字段一律不认(写了会被忽略并在控制台告警一次); 工具名不在当前注册面 => 告警一次、不抛错、条目保留。缺省 / 空对象 / 仅本 _note => 完全不介入(零行为变化)。只对之后创建的 agent 生效(运行中的会话不变, 无需重启)。"
   },
+  "mcp_policy": {
+    "_note": "统一 MCP 工具策略(详见 docs/tools-guard.md)。deny_servers=按 MCP server 整组裁剪(两条腿: 展开腿把已注册的 mcp__<server>__* 并入负面名单 ⇒ restrict/面板/explain_gate/preview_gate 立刻生效; 前缀腿按 mcp__<server>__ 前缀命中 ⇒ on-demand 按需加载/晚注册/自有层 的件也裁); deny_tools=按具体工具名裁(与既有 *deny[] 同一集合语义); hide_catalog=true ⇒ 被裁 server 的 on-demand 目录段(mcp:<server>:tools)一并作废。缺省 / 空数组 = 不启用任何新拒绝(零行为变化)。只对之后创建的 agent 生效。",
+    "deny_servers": [],
+    "deny_tools": [],
+    "hide_catalog": false
+  },
   "baseline_deny": [
     "generate_image",
     "generate_images",
